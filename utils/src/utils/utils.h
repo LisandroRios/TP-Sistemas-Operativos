@@ -1,0 +1,92 @@
+#ifndef UTILS_UTILS_H_
+#define UTILS_UTILS_H_
+
+#include<stdio.h>
+#include<stdlib.h>
+#include<signal.h>
+#include<unistd.h>
+#include<sys/socket.h>
+#include<netdb.h>
+#include<string.h>
+#include<commons/log.h>
+
+#define PUERTOSCHEDULER = "23323"
+#define PUERTOSTICK = "23324"
+#define PUERTOMEMORY = "23325"
+
+extern t_log* logger;
+
+typedef enum {
+    /* Scheduler <-> CPU */
+    SCHED_DESPACHAR_PROCESO  = 0,
+    CPU_PROCESO_DESALOJADO   = 1,
+    CPU_SYSCALL_IO           = 2,
+    SCHED_INTERRUPCION_CPU   = 3,
+
+    /* Scheduler <-> Kernel Memory */
+    SCHED_CREAR_PROCESO      = 4,
+    SCHED_FINALIZAR_PROCESO  = 5,
+    MEM_NOTIFICAR_COMPACTACION = 6,
+    MEM_FIN_COMPACTACION     = 7,
+    MEM_NUEVA_MEMORIA        = 8,
+    MEM_MEMORIA_CORRUPTA     = 9,
+
+    /* CPU <-> Kernel Memory */
+    CPU_FETCH_INSTRUCCION    = 10,
+    MEM_RESPUESTA_INSTRUCCION = 11,
+    CPU_OBTENER_CONTEXTO     = 12,
+    MEM_RESPUESTA_CONTEXTO   = 13,
+    CPU_GUARDAR_CONTEXTO     = 14,
+    CPU_MEM_ALLOC            = 15,
+    CPU_MEM_FREE             = 16,
+    CPU_MEM_LEER             = 17,
+    CPU_MEM_ESCRIBIR         = 18,
+
+    /* Scheduler <-> IO */
+    SCHED_IO_SLEEP           = 19,
+    SCHED_IO_STDIN           = 20,
+    SCHED_IO_STDOUT          = 21,
+    IO_FIN_OPERACION         = 22,
+
+    /* Kernel Memory <-> Memory Stick */
+    MSTICK_LEER              = 23,
+    MSTICK_ESCRIBIR          = 24,
+    MSTICK_HANDSHAKE         = 25,
+
+    /* Kernel Memory <-> SWAP */
+    SWAP_ESCRIBIR_BLOQUE     = 26,
+    SWAP_LEER_BLOQUE         = 27,
+    SWAP_HANDSHAKE           = 28,
+
+    /* Genéricas */
+    RESP_OK                  = 29,
+    RESP_ERROR               = 30,
+} op_code;
+
+
+
+typedef struct
+{
+	int size;
+	void* stream;
+} t_buffer;
+
+typedef struct
+{
+	op_code codigo_operacion;
+	t_buffer* buffer;
+} t_paquete;
+
+
+
+int crear_conexion(char* ip, char* puerto);
+void enviar_mensaje(char* mensaje, int socket_cliente);
+t_paquete* crear_paquete(void);
+void agregar_a_paquete(t_paquete* paquete, void* valor, int tamanio);
+void enviar_paquete(t_paquete* paquete, int socket_cliente);
+void liberar_conexion(int socket_cliente);
+void eliminar_paquete(t_paquete* paquete);
+
+void saludar(char* quien);
+
+#endif

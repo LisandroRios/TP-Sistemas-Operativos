@@ -1,6 +1,12 @@
-#include <utils/hello.h>
+#include <utils/utils.h>
 
 int main(int argc, char* argv[]) {
-    saludar("memory_stick");
-    return 0;
+    
+    logger = log_create("log.log", "ServidorScheduler", 1, LOG_LEVEL_DEBUG);
+    int socketServerScheduler = iniciar_servidor(PUERTOMEMORY);
+    log_info(logger, "Servidor listo para recibir al cliente");
+    int clienteIO = esperar_cliente(socketServerScheduler);
+
+	return 0;
 }
+
