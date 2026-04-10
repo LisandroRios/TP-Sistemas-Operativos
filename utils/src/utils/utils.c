@@ -180,7 +180,12 @@ int iniciar_servidor(char* puerto) {
 
 int esperar_cliente(int socket_servidor)
 {
-	int socket_cliente = accept(socket_servidor,NULL,NULL);
+	socket_cliente = accept(socket_servidor, NULL, NULL);
+	if (socketCliente < 0) {
+    	log_error(logger, "Error en accept");
+    	return -1;
+	}
+
 	log_info(logger, "Se conecto un cliente!");
 
 	return socket_cliente;

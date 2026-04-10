@@ -1,8 +1,15 @@
 #include <utils/utils.h>
 
+typedef struct {
+    int    socketCPU;
+    void*  memoria;
+    int    tamanio;
+} t_args_cpu;
+
 int main(int argc, char* argv[]) {
     t_log*    log;
     t_config* config;
+    int socketCPU;
     char*config_path;
     int tamanio;
     void* memoriaReservada;
@@ -23,6 +30,10 @@ int main(int argc, char* argv[]) {
     memoriaReservada = malloc(tamanio);
 
     config = config_create(config_path);
+    if(config == NULL){
+        log_info(log, "No se especifico una configuracion o el path indicado es incorrecto. ABORTANDO");
+        exit(EXIT_FAILURE);
+    }
     nivelDeLog = config_get_string_value(config, "LOG_LEVEL");
     ipMemoryKernel = config_get_string_value(config, "IP_KERNEL_MEMORY");
     puertoKernelMemory = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
@@ -50,6 +61,25 @@ int main(int argc, char* argv[]) {
     log_info(log, "## Servidor levantado con exito");
 
     // Falta iniciar escucha e ir asignando hilos para las CPU's
+
+    void* atender_cpu(void* arg); // Falta implementarlo
+
+    while(1){
+        socketCPU = esperar_cliente(socketServidor);
+        if (socketCPU < 0) continue;
+        
+        log_info(log, "## CPU <%i> Conectada");
+
+        t_args_cpu* args = malloc(sizeof(t_args_cpu));
+        args->socketCPU = socketCPU;
+        args->memoria = memoriaReservada;
+        args->tamanio = tamanio;
+
+        pthread_t hilo;
+        pthread_create(&hilo, NULL, atender_cpu, args);
+        pthread_detach(hilo);
+
+    }
 
 	return 0;
 }
