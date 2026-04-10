@@ -8,7 +8,27 @@
 
 t_log* logger;
 
-
+void* atender_conexiones(void* arg) {
+    //el pthread create solamente recibe void y devuelve void por eso lo reconvertis en int y lo desreferencias
+    t_args_servidor* args = (t_args_servidor*)arg;
+    
+    while(1) {
+        // esperar_cliente bloquea hasta que alguien se conecta
+        int socket_cliente = esperar_cliente(args->socket_servidor);
+        
+		//Guardás el fd del cliente en el heap con malloc, no se puede pasar directamente el socket cliente porque es una variable local del while entonces con malloc todos los hilos tienen una copia independiente
+        int* fd = malloc(sizeof(int));
+        *fd = socket_cliente;
+        
+        // Por cada cliente que se conecta creás un hilo nuevo que corre handler_cliente. El pthread_detach le dice al sistema que cuando ese hilo termine se limpie solo
+        pthread_t hilo;
+        pthread_create(&hilo, NULL, args->handler , fd);
+        
+        // Detach: el hilo se limpia solo cuando termina
+        pthread_detach(hilo);
+    }
+    return NULL;
+}
 
 /*void* serializar_paquete(t_paquete* paquete, int bytes)
 {
@@ -191,10 +211,10 @@ int esperar_cliente(int socket_servidor)
 	return socket_cliente;
 }
 
-/*int recibir_operacion(int socket_cliente)
+int recibir_operacion(int socket_cliente)
 {
 	int cod_op;
-	if(recv(socket_cliente, &cod_op, sizeof(int), MSG_WAITALL) > 0)
+	if(recv(socket_cliente, &cod_op, sizeof(int), MSG_WAITALL) > 0)//de que conexion recibir, donde guardarlo, los bytes que espero recibir, esperar hasta tener esa cantidad de bytes
 		return cod_op;
 	else
 	{
@@ -202,7 +222,7 @@ int esperar_cliente(int socket_servidor)
 		return -1;
 	}
 }
-
+/*
 void* recibir_buffer(int* size, int socket_cliente)
 {
 	void * buffer;

@@ -9,13 +9,24 @@
 #include<netdb.h>
 #include<string.h>
 #include<commons/log.h>
+#include <pthread.h>
 #include <commons/config.h>
 
-#define PUERTOSCHEDULER = "23323"
-#define PUERTOSTICK = "23324"
-#define PUERTOMEMORY = "23325"
-
 extern t_log* logger;
+
+
+typedef enum {
+    HANDSHAKE_CPU,
+    HANDSHAKE_IO,
+    HANDSHAKE_MEMORY_STICK,
+    HANDSHAKE_SWAP,
+} t_op_code;
+
+
+typedef struct {
+    int socket_servidor;
+    void* (*handler)(void*);
+} t_args_servidor;
 
 typedef enum {
     /* Scheduler <-> CPU */
@@ -87,7 +98,10 @@ void agregar_a_paquete(t_paquete* paquete, void* valor, int tamanio);
 void enviar_paquete(t_paquete* paquete, int socket_cliente);
 void liberar_conexion(int socket_cliente);
 void eliminar_paquete(t_paquete* paquete);
+int iniciar_servidor(char* puerto);
+int esperar_cliente(int socket_servidor);
+int recibir_operacion(int socket_cliente);
+void* atender_conexiones(void* arg);
 
-void saludar(char* quien);
 
 #endif
