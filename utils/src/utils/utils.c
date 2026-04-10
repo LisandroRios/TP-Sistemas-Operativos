@@ -200,15 +200,13 @@ int iniciar_servidor(char* puerto) {
 
 int esperar_cliente(int socket_servidor)
 {
-	socket_cliente = accept(socket_servidor, NULL, NULL);
-	if (socketCliente < 0) {
-    	log_error(logger, "Error en accept");
-    	return -1;
-	}
-
-	log_info(logger, "Se conecto un cliente!");
-
-	return socket_cliente;
+    int socket_cliente = accept(socket_servidor, NULL, NULL);
+    if (socket_cliente < 0) {
+        log_error(logger, "Error en accept");
+        return -1;
+    }
+    log_info(logger, "Se conecto un cliente!");
+    return socket_cliente;
 }
 
 int recibir_operacion(int socket_cliente)
