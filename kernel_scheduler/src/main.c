@@ -7,7 +7,7 @@ int main(int argc, char* argv[]) {
 
     t_config* config = config_create(argv[1]);
 
-    char* puertoEscucha    = config_get_string_value(config, "PUERTO_ESCUCHA");
+    char* puertoEscucha              = config_get_string_value(config, "PUERTO_ESCUCHA");
     char* ipKernelMemory             = config_get_string_value(config, "IP_KERNEL_MEMORY");
     char* puertoKernelMemory         = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
 

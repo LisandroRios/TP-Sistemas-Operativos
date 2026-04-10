@@ -20,7 +20,9 @@ typedef enum {
     HANDSHAKE_IO,
     HANDSHAKE_MEMORY_STICK,
     HANDSHAKE_SWAP,
-} t_op_code;
+    HANDSHAKE_KERNEL_SCHEDULER,
+    HANDSHAKE_OK,
+    } t_op_code;
 
 
 typedef struct {
