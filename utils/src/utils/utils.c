@@ -27,29 +27,41 @@ t_log* logger;
 
 int crear_conexion(char *ip, char* puerto)
 {
-	struct addrinfo hints;
-	struct addrinfo *server_info;
+	 struct addrinfo hints;
+    struct addrinfo *server_info;
 
-	memset(&hints, 0, sizeof(hints));
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = SOCK_STREAM;
-	hints.ai_flags = AI_PASSIVE;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family   = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags    = AI_PASSIVE;
 
-	getaddrinfo(ip, puerto, &hints, &server_info);
+    // si getaddrinfo falla, retornamos -1 en lugar de explotar
+    int resultado = getaddrinfo(ip, puerto, &hints, &server_info);
+    if (resultado != 0) {
+        printf("ERROR getaddrinfo: %s\n", gai_strerror(resultado));
+        return -1;
+    }
 
-	// Ahora vamos a crear el socket.
-	int socket_cliente = socket(server_info -> ai_family,
-						server_info -> ai_socktype,
-						server_info -> ai_protocol);
+    int socket_cliente = socket(server_info->ai_family,
+                                server_info->ai_socktype,
+                                server_info->ai_protocol);
 
-	// Ahora que tenemos el socket, vamos a conectarlo
+    if (socket_cliente < 0) {
+        printf("ERROR creando socket\n");
+        freeaddrinfo(server_info);
+        return -1;
+    }
 
-	connect(socket_cliente, server_info -> ai_addr, server_info -> ai_addrlen);
+    // connect falla si no hay nadie escuchando, pero no explota
+    int conexion = connect(socket_cliente, server_info->ai_addr, server_info->ai_addrlen);
+    if (conexion < 0) {
+        printf("ERROR connect: no hay nadie escuchando en %s:%s\n", ip, puerto);
+        freeaddrinfo(server_info);
+        return -1;
+    }
 
-
-	freeaddrinfo(server_info);
-
-	return socket_cliente;
+    freeaddrinfo(server_info);
+    return socket_cliente;
 }
 
 /*void enviar_mensaje(char* mensaje, int socket_cliente)
@@ -121,36 +133,49 @@ void liberar_conexion(int socket_cliente)
 }
 
 
-int iniciar_servidor(char* puerto)
-{
-	// Quitar esta línea cuando hayamos terminado de implementar la funcion
-	//assert(!"no implementado!");
+int iniciar_servidor(char* puerto) {
+    int socket_servidor;
+    struct addrinfo hints, *servinfo;
 
-	int socket_servidor;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family   = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags    = AI_PASSIVE;
 
-	struct addrinfo hints, *servinfo;
+    int resultado = getaddrinfo(NULL, puerto, &hints, &servinfo);
+    if (resultado != 0) {
+        printf("ERROR getaddrinfo: %s\n", gai_strerror(resultado));
+        return -1;
+    }
 
-	memset(&hints, 0, sizeof(hints));
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = SOCK_STREAM;
-	hints.ai_flags = AI_PASSIVE;
+    socket_servidor = socket(servinfo->ai_family,
+                             servinfo->ai_socktype,
+                             servinfo->ai_protocol);
+    if (socket_servidor < 0) {
+        printf("ERROR creando socket servidor\n");
+        freeaddrinfo(servinfo);
+        return -1;
+    }
 
-	getaddrinfo(NULL,puerto , &hints, &servinfo); //CAMBIAR EL PUERTO
+    // esto evita el "Address already in use" cuando relanzás el proceso
+    int reuseaddr = 1;
+    setsockopt(socket_servidor, SOL_SOCKET, SO_REUSEADDR, &reuseaddr, sizeof(reuseaddr));
 
+    if (bind(socket_servidor, servinfo->ai_addr, servinfo->ai_addrlen) < 0) {
+        printf("ERROR en bind: puerto %s ya en uso?\n", puerto);
+        freeaddrinfo(servinfo);
+        return -1;
+    }
 
-	socket_servidor = socket(servinfo -> ai_family,
-						servinfo -> ai_socktype,
-						servinfo -> ai_protocol);
+    if (listen(socket_servidor, SOMAXCONN) < 0) {
+        printf("ERROR en listen\n");
+        freeaddrinfo(servinfo);
+        return -1;
+    }
 
-
-	bind(socket_servidor,servinfo -> ai_addr, servinfo -> ai_addrlen);
-
-	listen(socket_servidor, SOMAXCONN);
-
-	freeaddrinfo(servinfo);
-	log_trace(logger, "Listo para escuchar a mi cliente");
-
-	return socket_servidor;
+    freeaddrinfo(servinfo);
+    printf("Servidor escuchando en puerto %s\n", puerto);
+    return socket_servidor;
 }
 
 int esperar_cliente(int socket_servidor)

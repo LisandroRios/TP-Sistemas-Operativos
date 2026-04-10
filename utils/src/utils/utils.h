@@ -9,6 +9,7 @@
 #include<netdb.h>
 #include<string.h>
 #include<commons/log.h>
+#include <commons/config.h>
 
 #define PUERTOSCHEDULER = "23323"
 #define PUERTOSTICK = "23324"

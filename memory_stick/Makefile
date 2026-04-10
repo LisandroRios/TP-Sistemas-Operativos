@@ -92,3 +92,11 @@ $(DEPS): $$(shell find $$(patsubst %lib/,%src/,$$(dir $$@)) -iname "*.c" -or -in
 
 $(sort $(dir $(OUT) $(OBJS))):
 	mkdir -pv $@
+
+
+TAMANIO ?= 1024
+CONFIG  ?= config/memoryStick.config
+
+.PHONY: run
+run: debug
+	./bin/memory_stick $(CONFIG) $(TAMANIO)
