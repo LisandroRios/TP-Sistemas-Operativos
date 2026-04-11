@@ -6,6 +6,10 @@ typedef struct {
     int    tamanio;
 } t_args_cpu;
 
+void* atender_cpu(void* arg){
+    printf("atendercpu");
+}
+
 int main(int argc, char* argv[]) {
     t_log*    log;
     t_config* config;
@@ -31,7 +35,7 @@ int main(int argc, char* argv[]) {
 
     config = config_create(config_path);
     if(config == NULL){
-        log_info(log, "No se especifico una configuracion o el path indicado es incorrecto. ABORTANDO");
+        //log_info(log, "No se especifico una configuracion o el path indicado es incorrecto. ABORTANDO");
         exit(EXIT_FAILURE);
     }
     nivelDeLog = config_get_string_value(config, "LOG_LEVEL");
@@ -49,7 +53,7 @@ int main(int argc, char* argv[]) {
     
     log_info(log, "## Conexion establecida con Kernel Memory");
 
-    puertoServidor = config_get_string_value(config, "PUERTO_SERVIDOR_MEMORY_STICK");
+    puertoServidor = config_get_string_value(config, "PUERTO_ESCUCHA");
 
     socketServidor = iniciar_servidor(puertoServidor);
 
@@ -62,13 +66,13 @@ int main(int argc, char* argv[]) {
 
     // Falta iniciar escucha e ir asignando hilos para las CPU's
 
-    void* atender_cpu(void* arg); // Falta implementarlo
+    
 
     while(1){
         socketCPU = esperar_cliente(socketServidor);
         if (socketCPU < 0) continue;
         
-        log_info(log, "## CPU <%i> Conectada");
+        log_info(log, "## CPU <%i> Conectada",socketCPU);
 
         t_args_cpu* args = malloc(sizeof(t_args_cpu));
         args->socketCPU = socketCPU;
