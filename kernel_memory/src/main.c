@@ -25,8 +25,8 @@ void* handler_cliente(void* arg) {
             // atender_swap(socket);
             break;
         case HANDSHAKE_KERNEL_SCHEDULER:
-            log_info(logger, "## SWAP Conectado");
-            // atender_swap(socket);
+            log_info(logger, "## SCHEDULER Conectado");
+            // atender_scheduler(socket);
             break;       
         default:
             log_error(logger, "Handshake desconocido: %d", codigo);
