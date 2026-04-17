@@ -4,8 +4,6 @@
     printf("Hola desde %s!!\n", quien);
 }*/
 
-
-
 t_log* logger;
 
 void* atender_conexiones(void* arg) {
@@ -205,7 +203,7 @@ int esperar_cliente(int socket_servidor)
         log_error(logger, "Error en accept");
         return -1;
     }
-    log_info(logger, "Se conecto un cliente!");
+   // log_info(logger, "Se conecto un cliente!");
     return socket_cliente;
 }
 
@@ -220,7 +218,21 @@ int recibir_operacion(int socket_cliente)
 		return -1;
 	}
 }
-/*
+
+void enviar_string(int socket, char* string) {
+    int largo = strlen(string) + 1;
+    send(socket, &largo, sizeof(int), 0);
+    send(socket, string, largo, 0);
+}
+
+char* recibir_string(int socket) {
+    int largo;
+    recv(socket, &largo, sizeof(int), MSG_WAITALL);
+    char* string = malloc(largo);
+    recv(socket, string, largo, MSG_WAITALL);
+    return string;
+}
+
 void* recibir_buffer(int* size, int socket_cliente)
 {
 	void * buffer;
@@ -232,6 +244,16 @@ void* recibir_buffer(int* size, int socket_cliente)
 	return buffer;
 }
 
+void enviar_buffer(int socket, void* buffer, int tamanio) {
+    send(socket, &tamanio, sizeof(int), 0);
+    send(socket, buffer, tamanio, 0);
+}
+
+void enviar_operacion(int socket, t_op_code codigo) {
+    send(socket, &codigo, sizeof(t_op_code), 0);
+}
+
+/*
 void recibir_mensaje(int socket_cliente)
 {
 	int size;

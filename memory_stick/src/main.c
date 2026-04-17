@@ -8,6 +8,8 @@ typedef struct {
 
 void* atender_cpu(void* arg){
     printf("atendercpu");
+
+    return NULL;
 }
 
 int main(int argc, char* argv[]) {
@@ -53,7 +55,7 @@ int main(int argc, char* argv[]) {
     
     log_info(log, "## Conexion establecida con Kernel Memory");
 
-    puertoServidor = config_get_string_value(config, "PUERTO_ESCUCHA");
+     puertoServidor = config_get_string_value(config, "PUERTO_ESCUCHA");
 
     socketServidor = iniciar_servidor(puertoServidor);
 
@@ -63,6 +65,14 @@ int main(int argc, char* argv[]) {
     }
 
     log_info(log, "## Servidor levantado con exito");
+
+    char* ip_propia = config_get_string_value(config, "IP_PROPIA");
+
+    enviar_operacion(socketMemoryKernel, HANDSHAKE_MEMORY_STICK);
+    enviar_string(socketMemoryKernel, ip_propia);
+    enviar_string(socketMemoryKernel, puertoServidor);
+
+    
 
     // Falta iniciar escucha e ir asignando hilos para las CPU's
 

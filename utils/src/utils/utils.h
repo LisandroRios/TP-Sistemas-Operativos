@@ -22,6 +22,7 @@ typedef enum {
     HANDSHAKE_SWAP,
     HANDSHAKE_KERNEL_SCHEDULER,
     HANDSHAKE_OK,
+    NUEVO_MEMORY_STICK,
     } t_op_code;
 
 
@@ -104,6 +105,11 @@ int iniciar_servidor(char* puerto);
 int esperar_cliente(int socket_servidor);
 int recibir_operacion(int socket_cliente);
 void* atender_conexiones(void* arg);
+char* recibir_string(int socket);
+void enviar_string(int socket, char* string);
+void* recibir_buffer(int* size, int socket_cliente);
+void enviar_buffer(int socket, void* buffer, int tamanio);
+void enviar_operacion(int socket, t_op_code codigo);
 
 
 #endif
