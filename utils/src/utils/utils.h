@@ -23,15 +23,7 @@ typedef enum {
     HANDSHAKE_KERNEL_SCHEDULER,
     HANDSHAKE_OK,
     NUEVO_MEMORY_STICK,
-    } t_op_code;
 
-
-typedef struct {
-    int socket_servidor;
-    void* (*handler)(void*);
-} t_args_servidor;
-
-typedef enum {
     /* Scheduler <-> CPU */
     SCHED_DESPACHAR_PROCESO  = 0,
     CPU_PROCESO_DESALOJADO   = 1,
@@ -76,40 +68,48 @@ typedef enum {
     /* Genéricas */
     RESP_OK                  = 29,
     RESP_ERROR               = 30,
-} op_code;
+    } t_op_code;
 
 
+typedef struct {
+    int socket_servidor;
+    void* (*handler)(void*);
+} t_args_servidor;
 
+
+/*
 typedef struct
 {
 	int size;
 	void* stream;
 } t_buffer;
 
+
 typedef struct
 {
 	op_code codigo_operacion;
 	t_buffer* buffer;
 } t_paquete;
-
+*/
 
 
 int crear_conexion(char* ip, char* puerto);
 void enviar_mensaje(char* mensaje, int socket_cliente);
-t_paquete* crear_paquete(void);
-void agregar_a_paquete(t_paquete* paquete, void* valor, int tamanio);
-void enviar_paquete(t_paquete* paquete, int socket_cliente);
+//t_paquete* crear_paquete(void);
+//void agregar_a_paquete(t_paquete* paquete, void* valor, int tamanio);
+//void enviar_paquete(t_paquete* paquete, int socket_cliente);
 void liberar_conexion(int socket_cliente);
-void eliminar_paquete(t_paquete* paquete);
+//void eliminar_paquete(t_paquete* paquete);
 int iniciar_servidor(char* puerto);
 int esperar_cliente(int socket_servidor);
 int recibir_operacion(int socket_cliente);
-void* atender_conexiones(void* arg);
+void* atenderConexiones(void* arg);
 char* recibir_string(int socket);
 void enviar_string(int socket, char* string);
 void* recibir_buffer(int* size, int socket_cliente);
 void enviar_buffer(int socket, void* buffer, int tamanio);
 void enviar_operacion(int socket, t_op_code codigo);
-
+int realizarHandshake(int socket, t_op_code codigo, t_log* logger);
+int recibirHandshake(int socket, t_log* logger);
 
 #endif
