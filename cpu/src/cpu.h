@@ -1,0 +1,42 @@
+#ifndef CPU_H_
+#define CPU_H_
+
+#include <utils/utils.h>
+
+//-------------------- ESTRUCTURAS ----------------------------
+
+typedef struct {
+    uint32_t PC;
+    uint8_t AX, BX, CX, DX;
+    uint32_t EAX, EBX, ECX, EDX;
+    uint32_t SI; //direccion logica de mem - origen
+    uint32_t DI; //direccion logica de mem - destino
+} t_registros;
+
+typedef struct {
+    int pid;
+    t_registros registros;
+} t_contexto;
+
+//-------------------- VARIABLES GLOBALES ----------------------
+
+extern t_log* logger_cpu;
+extern t_config* config_cpu;
+extern char* cpu_id;
+extern int fd_memoria;
+extern int fd_kernel_dispatch;
+extern t_list* lista_memory_sticks;
+extern pthread_mutex_t mutex_memory_sticks;
+
+//----------------------- FUNCIONES ---------------------------
+
+void inicializar_cpu(char* config_path, char* id);
+void conectar_servidores();
+void* escuchar_kernel_memory(void* arg);
+void cicloDeInstruccion(t_contexto* contexto);
+char* fetch(t_contexto* contexto);
+void decode(char* instruccion_raw, t_contexto* contexto);
+void execute(t_contexto* contexto);
+void checkInterrupt(t_contexto* contexto);
+    
+#endif
