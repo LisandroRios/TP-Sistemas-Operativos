@@ -18,6 +18,31 @@ typedef struct {
     t_registros registros;
 } t_contexto;
 
+//--------------------------- ENUMs ---------------------------
+
+typedef enum {
+    NOOP,
+    SET,
+    MOV_IN,
+    MOV_OUT,
+    SUM,
+    SUB,
+    JNZ,
+    COPY_MEM,
+    //syscalls
+    MUTEX_CREATE,
+    MUTEX_LOCK,
+    MUTEX_UNLOCK,
+    MEM_ALLOC,
+    MEM_FREE,
+    SLEEP,
+    STDOUT,
+    STDIN,
+    INIT_PROC,
+    EXIT,
+    OP_ERROR
+} t_instruccion_code;
+
 //-------------------- VARIABLES GLOBALES ----------------------
 
 extern t_log* logger_cpu;
