@@ -1,4 +1,5 @@
-#include <cpu.h>
+#include "cpu.h"
+#include "instrucciones.h"
 
 
 t_log* logger_cpu;
@@ -99,9 +100,9 @@ void* obtener_puntero_a_registro(t_contexto* contexto, char* nombre_registro){
     if (strcpm(nombre_registro, "DI") == 0) return &(contexto -> registros.DI);
     return NULL;
 }
-
+// -------------------------------------------------------------------------------
 // ----------------------------- PARSER DE INSTRUCCIONES -------------------------
-
+// -------------------------------------------------------------------------------
 void decode(char* instruccion_raw, t_contexto* contexto) {
     char** partes = string_split(instruccion_raw, " ");
     char* nombre_instruccion = partes[0];
@@ -140,30 +141,42 @@ t_instruccion_code string_to_enum(char* nombre) {
 
 void execute(char** partes, t_contexto* contexto) {
     t_instruccion_code code = string_to_enum(partes[0]);
-    bool modifico_pc = false
+    bool modifico_pc = false;
 
     switch (code) {
-        case SET:
-            ejecutar_set(partes[1], partes[2], contexto);
-            break;
-    
-        case JNZ:
-            modifico_pc = ejecutar_jnz(partes[1], partes[2], contexto); //xq cambia el pc
-            break;
+        // instrucciones que resuelve la CPU
+        case NOOP: ejecutar_noop(contexto); break;
+        case SET:  ejecutar_set(partes[1], partes[2], contexto); break;
+        case SUM:  ejecutar_sum(partes[1], partes[2], contexto); break;
+        case SUB:  ejecutar_sub(partes[1], partes[2], contexto); break;
+        case JNZ:  modifico_pc = ejecutar_jnz(partes[1], partes[2], contexto); break;
 
-        //falta poner las demas inst y sysc
+        // instrucciones de memoria (falta MMU para implementar)
+        case MOV_IN:   ejecutar_mov_in(partes[1], contexto); break;
+        case MOV_OUT:  ejecutar_mov_out(partes[1], contexto); break;
+        case COPY_MEM: ejecutar_copy_mem(partes[1], contexto); break;
+
+        // syscalls -> todas desalojan la CPU
+        case MUTEX_CREATE:
+        case MUTEX_LOCK:
+        case MUTEX_UNLOCK:
+        case MEM_ALLOC:
+        case MEM_FREE:
+        case SLEEP:
+        case STDOUT:
+        case STDIN:
+        case INIT_PROC:
         case EXIT:
-            devolver_al_kernel(contexto, MOTIVO_EXIT);
+            gestionar_syscall(contexto, (t_op_code)code, partes);
+            modifico_pc = true; // para q no incremente el pc, si el kernel lo maneja
             break;
 
         default:
             log_error(logger_cpu, "Instrucción desconocida: %s", partes[0]);
             break;
-    }
+        }
 
     if (!modifico_pc) {
         contexto -> registros.PC++;
     }
 }
-
-// falta armar todas las funciones (:,))

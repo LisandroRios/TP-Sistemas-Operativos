@@ -1,0 +1,98 @@
+#include "instrucciones.h"
+
+
+void ejecutar_noop(t_contexto* contexto) {
+    int retardo = config_get_int_value(config_cpu, "RETARDO_RESPUESTA");
+    //este tiempo de retardo es lo que hace esperar esta funcion (solo hace eso), y hay que configurarlo en el .config
+    usleep(retardo * 1000);
+
+    log_info(logger_cpu, "PID: %d - Ejecutando: NOOP", contexto->pid);
+}
+
+
+void ejecutar_set(char* registro, char* valor_string, t_contexto* contexto) {
+    void* ptr = obtener_puntero_a_registro(contexto, registro);
+    uint32_t valor = (uint32_t)atoi(valor_string);
+
+    if (strlen(registro) == 2) { // registros de 1 byte 
+        *((uint8_t*)ptr) = (uint8_t)valor;
+    } else { // registros de 4 bytes 
+        *((uint32_t*)ptr) = valor;
+    }
+    
+    log_info(logger_cpu, "PID: %d - Ejecutando: SET - %s %s", contexto->pid, registro, valor_string);
+}
+
+
+void ejecutar_mov_in(char* registro, t_contexto* contexto) {
+    // hay que implementar: pedir registro - mandar a memoria en DI
+    log_info(logger_cpu, "PID: %d - Ejecutando: MOV_IN - %s", contexto->pid, registro);
+}
+
+void ejecutar_mov_out(char* registro, t_contexto* contexto) {
+    // hay que implementar: leer registro - mandar a memoria en DI
+    log_info(logger_cpu, "PID: %d - Ejecutando: MOV_OUT - %s", contexto->pid, registro);
+}
+
+void ejecutar_sum(char* reg_destino, char* reg_origen, t_contexto* contexto) {
+    void* ptr_dest = obtener_puntero_a_registro(contexto, reg_destino);
+    void* ptr_orig = obtener_puntero_a_registro(contexto, reg_origen);
+
+    // está dividido por registro (1 byte - 4 bytes)
+    if (strlen(reg_destino) == 2) {
+        *((uint8_t*)ptr_dest) += *((uint8_t*)ptr_orig);
+    } else {
+        *((uint32_t*)ptr_dest) += *((uint32_t*)ptr_orig);
+    }
+
+    log_info(logger_cpu, "PID: %d - Ejecutando: SUM - %s %s", contexto->pid, reg_destino, reg_origen);
+}
+
+
+void ejecutar_sub(char* reg_destino, char* reg_origen, t_contexto* contexto){
+    void* ptr_dest = obtener_puntero_a_registro(contexto, reg_destino);
+    void* ptr_orig = obtener_puntero_a_registro(contexto, reg_origen);
+
+    if (strlen(reg_destino) == 2) {
+        *((uint8_t*)ptr_dest) -= *((uint8_t*)ptr_orig);
+    } else {
+        *((uint32_t*)ptr_dest) -= *((uint32_t*)ptr_orig);
+    }
+
+    log_info(logger_cpu, "PID: %d - Ejecutando: SUB - %s %s", contexto->pid, reg_destino, reg_origen);
+}
+
+
+bool ejecutar_jnz(char* registro, char* nueva_instruccion, t_contexto* contexto) {
+    void* ptr = obtener_puntero_a_registro(contexto, registro);
+    uint32_t valor;
+
+    // segun tamaño del registro
+    if (strlen(registro) == 2) {
+        valor = (uint32_t)*((uint8_t*)ptr);
+    } else {
+        valor = *((uint32_t*)ptr);
+    }
+
+    if (valor != 0) {
+        contexto->registros.PC = (uint32_t)atoi(nueva_instruccion);
+        log_info(logger_cpu, "PID: %d - Ejecutando: JNZ - %s %s (PC actualizado a %d)", 
+                 contexto->pid, registro, nueva_instruccion, contexto->registros.PC);
+        return true; // avisa que cambió el pc
+    }
+
+    return false; // no saltó
+}
+
+
+void ejecutar_copy_mem(char* tamaño, t_contexto* contexto){
+    log_info(logger_cpu, "PID: %d - Ejecutando: COPY_MEM - %s", contexto->pid, tamaño);
+}
+
+
+void gestionar_syscalls(t_contexto* contexto, t_op_code motivo, char** partes){
+    log_info(logger_cpu, "PID: %d - Salida por Syscall: %s", contexto->pid, partes[0]);
+    // entiendo que acá tendria que actualizar el PC (a menos que sea un salto)
+    // por lo que el kernel deberia recibir el contexto actualizado para saber de donde reanudar
+    devolver_al_kernel(contexto, motivo, partes);
+}
