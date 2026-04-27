@@ -60,8 +60,10 @@ void conectar_servidores();
 void* escuchar_kernel_memory(void* arg);
 void cicloDeInstruccion(t_contexto* contexto);
 char* fetch(t_contexto* contexto);
+void* obtener_puntero_a_registro(t_contexto* contexto, char* nombre_registro);
 void decode(char* instruccion_raw, t_contexto* contexto);
 void execute(t_contexto* contexto);
 void checkInterrupt(t_contexto* contexto);
-    
+void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes);
+
 #endif

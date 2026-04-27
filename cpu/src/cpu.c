@@ -180,3 +180,24 @@ void execute(char** partes, t_contexto* contexto) {
         contexto -> registros.PC++;
     }
 }
+
+void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes){
+    t_paquete* paquete = crear_paquete();
+    paquete->codig_operacion = motivo;
+
+    agregar_a_paquete(paquete, &(contexto->pid), sizeof(int));
+    agregar_a_paquete(paquete, &(contexto->pid), sizeof(t_registros));
+
+    if (partes != NULL) {
+        int i = 1;
+        while (partes[i] != NULL) {
+            agregar_a_paquete(paquete, partes[i], strlen(partes[i] + 1));
+            i++;
+        }
+    }
+
+    enviar_paquete(paquete, fd_kernel_dispatch);
+    eliminar_paquete(paquete);
+    log_info(logger_cpu, "PID: %d - Contexto devuelto al kernel por motivo: %d", contexto->pid, motivo);
+}
+
