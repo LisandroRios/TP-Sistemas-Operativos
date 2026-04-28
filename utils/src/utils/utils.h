@@ -70,11 +70,17 @@ typedef enum {
     RESP_ERROR               = 30,
     } t_op_code;
 
+typedef enum {
+    MOTIVO_FIN_QUANTUM,
+    MOTIVO_EXIT,
+    MOTIVO_SEG_FAULT,
+} t_motivo_desalojo;
+
 
 typedef struct {
     int socket_servidor;
     void* (*handler)(void*);
-} t_args_servidor;
+    } t_args_servidor;
 
 
 /*

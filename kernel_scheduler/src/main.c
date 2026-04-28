@@ -2,14 +2,18 @@
 #include <main.h>
 
 t_scheduler* scheduler = NULL;
+t_queue* cpuLibres = NULL;
 char* scriptPathInicial = NULL;
+pthread_mutex_t mutexDispatcher = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutexCpuId = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t  condDispatcher = PTHREAD_COND_INITIALIZER;
 
 int main(int argc, char* argv[]) {
     
     logger = log_create("log.log", "ServidorScheduler", 1, LOG_LEVEL_DEBUG);
 
     t_config* config = config_create(argv[1]);
-    scriptPathInicial = argv[2];
+    scriptPathInicial = argv[2]; 
 
     char* puertoEscucha          = config_get_string_value(config, "PUERTO_ESCUCHA");
     char* ipKernelMemory         = config_get_string_value(config, "IP_KERNEL_MEMORY");
@@ -40,17 +44,17 @@ int main(int argc, char* argv[]) {
 
     t_args_servidor* args = malloc(sizeof(t_args_servidor));
     args->socket_servidor = socketServidor;
-    args->handler = handlerCliente;
+    args->handler = manejarCliente;
 
     pthread_t hiloServidor;
     pthread_create(&hiloServidor, NULL, atenderConexiones, args);
     pthread_detach(hiloServidor);
 
-    inicializarScheduler();
+    inicializarScheduler(); 
 
     // Creamos proceso principal
     t_pcb* procesoPrincipal = crearPcb(0, scriptPathInicial, PRIORIDAD_MAXIMA);
-    admitirProceso(scheduler, procesoPrincipal);
+    admitirProceso(scheduler, procesoPrincipal); 
 
 
     config_destroy(config);
@@ -83,7 +87,10 @@ void admitirProceso(t_scheduler* scheduler, t_pcb* pcb) {
 
     // Pasa inmediatamente a READY (sin ninguna limitación)
     pcb->estado = READY;
+    pthread_mutex_lock(&mutexDispatcher);
     queue_push(scheduler->readyQueue, pcb);
+    pthread_cond_signal(&condDispatcher);
+    pthread_mutex_unlock(&mutexDispatcher);
     log_info(logger, "## (%i) Pasa del estado NEW al estado READY", pcb->pid);
 }
 
@@ -94,9 +101,10 @@ void inicializarScheduler() {
     scheduler->blockQueue  = queue_create();
     scheduler->mutexList   = list_create();
     scheduler->nextPid     = 0;
+    cpuLibres = queue_create();
 }
 
-void* handlerCliente(void* arg) {
+void* manejarCliente(void* arg) {
 
     int socketCliente = *(int*)arg;
     free(arg);
@@ -106,7 +114,37 @@ void* handlerCliente(void* arg) {
 
     switch (operacion) {
         case HANDSHAKE_CPU:
-            log_info(logger, "## CPU conectada");
+
+            static uint32_t cpuId = 0;
+            pthread_mutex_lock(&mutexCpuId);
+            uint32_t miId = cpuId++;
+            pthread_mutex_unlock(&mutexCpuId);
+
+            send(socketCliente, &miId, sizeof(uint32_t), 0);
+            log_info(logger, "## CPU %i Conectada", miId);
+
+            uint32_t* socketCpu = malloc(sizeof(uint32_t)); // Guardamos el socket de la CPU como libre
+            *socketCpu = socketCliente;
+
+            pthread_mutex_lock(&mutexDispatcher);
+            queue_push(cpuLibres, socketCpu);
+            pthread_cond_signal(&condDispatcher);
+            pthread_mutex_unlock(&mutexDispatcher);
+/*
+            while((op = recibir_operacion(socketCliente)) != -1) {
+                switch(op) {
+                    case CPU_PROCESO_DESALOJADO:
+                        manejarDesalojo(socketCliente, ...);
+                        break;
+                    case CPU_SYSCALL_IO:
+                        manejarSyscallIO(socketCliente, ...);
+                        break;
+                    case CPU_SYSCALL_MUTEX:
+                        manejarSyscallMutex(socketCliente, ...);
+                        break;
+                    }
+                }
+*/
             break;
         case HANDSHAKE_IO:
             log_info(logger, "## Modulo IO conectado");
@@ -119,6 +157,32 @@ void* handlerCliente(void* arg) {
             log_warning(logger, "## Conexion desconocida (op=%d), cerrando", operacion);
             close(socketCliente);
             break;
+    }
+    return NULL;
+}
+
+void* dispatcher(void* arg) {
+    while(1) {
+        
+        pthread_mutex_lock(&mutexDispatcher);
+
+        while(queue_is_empty(scheduler->readyQueue) || queue_is_empty(cpuLibres)) {
+            pthread_cond_wait(&condDispatcher, &mutexDispatcher);
+        }
+        uint32_t* socketCpu = queue_pop(cpuLibres);
+        t_pcb* pcb = queue_pop(scheduler->readyQueue);
+        
+        pthread_mutex_unlock(&mutexDispatcher);
+
+        // Cambiar estado a EXEC
+        pcb->estado = EXEC;
+        log_info(logger, "## (%i) Pasa del estado READY al estado EXEC", pcb->pid);
+        
+        // Mandar PID a la CPU
+        enviar_operacion(*socketCpu, SCHED_DESPACHAR_PROCESO);
+        send(*socketCpu, &pcb->pid, sizeof(uint32_t), 0);
+        
+        free(socketCpu);
     }
     return NULL;
 }

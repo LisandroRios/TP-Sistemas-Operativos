@@ -6,6 +6,12 @@
 
 #define PRIORIDAD_MAXIMA 0
 
+extern t_queue* cpuLibres; // Cola de procesos listos para ejecutar en CPU
+
+extern pthread_mutex_t mutexDispatcher;
+extern pthread_mutex_t mutexCpuId;
+extern pthread_cond_t condDispatcher;
+
 typedef enum{
     NEW, READY,EXEC, BLOCK, SUSPBLOCK, SUSPREADY, EXIT 
 } estadoProceso;
@@ -45,6 +51,6 @@ t_pcb* crearPcb(int pid, char* scriptPath, int priority);
 void admitirProceso(t_scheduler* scheduler, t_pcb* pcb);
 void inicializarScheduler();
 void manejarInitProc(char* scriptPath, int priority);
-void* handlerCliente(void* arg);
+void* manejarCliente(void* arg);
 
 #endif
