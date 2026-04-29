@@ -1,6 +1,7 @@
 #include "cpu.h"
 #include "instrucciones.h"
 #include <utils/utils.c>
+#include <commons/string.h>
 
 
 t_log* logger_cpu;
@@ -88,17 +89,17 @@ void* escuchar_kernel_memory(void* arg) {
 
 
 void* obtener_puntero_a_registro(t_contexto* contexto, char* nombre_registro){
-    if (strcpm(nombre_registro, "PC") == 0) return &(contexto -> registros.PC);
-    if (strcpm(nombre_registro, "AX") == 0) return &(contexto -> registros.AX);
-    if (strcpm(nombre_registro, "BX") == 0) return &(contexto -> registros.BX);
-    if (strcpm(nombre_registro, "CX") == 0) return &(contexto -> registros.CX);
-    if (strcpm(nombre_registro, "DX") == 0) return &(contexto -> registros.DX);
-    if (strcpm(nombre_registro, "EAX") == 0) return &(contexto -> registros.EAX);
-    if (strcpm(nombre_registro, "EBX") == 0) return &(contexto -> registros.EBX);
-    if (strcpm(nombre_registro, "ECX") == 0) return &(contexto -> registros.ECX);
-    if (strcpm(nombre_registro, "EDX") == 0) return &(contexto -> registros.EDX);
-    if (strcpm(nombre_registro, "SI") == 0) return &(contexto -> registros.SI);
-    if (strcpm(nombre_registro, "DI") == 0) return &(contexto -> registros.DI);
+    if (strcmp(nombre_registro, "PC") == 0) return &(contexto -> registros.PC);
+    if (strcmp(nombre_registro, "AX") == 0) return &(contexto -> registros.AX);
+    if (strcmp(nombre_registro, "BX") == 0) return &(contexto -> registros.BX);
+    if (strcmp(nombre_registro, "CX") == 0) return &(contexto -> registros.CX);
+    if (strcmp(nombre_registro, "DX") == 0) return &(contexto -> registros.DX);
+    if (strcmp(nombre_registro, "EAX") == 0) return &(contexto -> registros.EAX);
+    if (strcmp(nombre_registro, "EBX") == 0) return &(contexto -> registros.EBX);
+    if (strcmp(nombre_registro, "ECX") == 0) return &(contexto -> registros.ECX);
+    if (strcmp(nombre_registro, "EDX") == 0) return &(contexto -> registros.EDX);
+    if (strcmp(nombre_registro, "SI") == 0) return &(contexto -> registros.SI);
+    if (strcmp(nombre_registro, "DI") == 0) return &(contexto -> registros.DI);
     return NULL;
 }
 // -------------------------------------------------------------------------------
@@ -168,7 +169,7 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto) {
         case STDIN:
         case INIT_PROC:
         case EXIT:
-            gestionar_syscall(contexto, (t_op_code)codigo, partes);
+            gestionar_syscalls(contexto, (t_op_code)codigo, partes);
             modifico_pc = true; // para q no incremente el pc, si el kernel lo maneja
             break;
 

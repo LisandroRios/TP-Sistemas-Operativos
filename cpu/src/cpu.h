@@ -16,7 +16,14 @@ typedef struct {
 typedef struct {
     int pid;
     t_registros registros;
+    t_list* tabla_segmentos;
 } t_contexto;
+
+typedef struct {
+    int id;
+    uint32_t base;
+    uint32_t tamaño;
+} t_segmento;
 
 //--------------------------- ENUMs ---------------------------
 
@@ -52,6 +59,7 @@ extern int fd_memoria;
 extern int fd_kernel_dispatch;
 extern t_list* lista_memory_sticks;
 extern pthread_mutex_t mutex_memory_sticks;
+extern int tam_max_segmento;
 
 //----------------------- FUNCIONES ---------------------------
 
@@ -67,6 +75,7 @@ void checkInterrupt(t_contexto* contexto);
 void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes);
 bool hay_interrupcion();
 t_instruccion_code string_to_enum(char* nombre);
+uint32_t traducir_direccion(uint32_t direccion_logica, t_contexto* contexto);
 
 
 #endif

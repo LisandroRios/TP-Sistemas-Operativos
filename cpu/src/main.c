@@ -1,5 +1,10 @@
 #include <utils/utils.h>
 #include <cpu.h>
+#include <instrucciones.h>
+#include <mmu.h>
+#include <commons/string.h>
+
+int tam_max_segmento; 
 
 int main(int argc, char* argv[]){
 
@@ -13,6 +18,7 @@ int main(int argc, char* argv[]){
 
     //conexiones
     conectar_servidores();
+    tam_max_segmento = config_get_int_value(config_cpu, "TAM_MAX_SEGMENTO");
 
     //hilo de escucha para memory sticks
     pthread_t hilo_memory;

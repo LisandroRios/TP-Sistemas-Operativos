@@ -1,4 +1,5 @@
 #include "instrucciones.h"
+#include "mmu.h"
 
 
 void ejecutar_noop(t_contexto* contexto) {
@@ -25,8 +26,15 @@ void ejecutar_set(char* registro, char* valor_string, t_contexto* contexto) {
 
 
 void ejecutar_mov_in(char* registro, t_contexto* contexto) {
-    // hay que implementar: pedir registro - mandar a memoria en DI
-    log_info(logger_cpu, "PID: %d - Ejecutando: MOV_IN - %s", contexto->pid, registro);
+    uint32_t direccion_logica = (uint32_t)contexto->registros.SI; 
+    uint32_t direccion_fisica = traducir_direccion(direccion_logica, contexto);
+    if (direccion_fisica == (uint32_t)-1) {
+        log_error(logger_cpu, "Error al traducir direccion logica %d. Finalizando proceso.", direccion_logica);
+        devolver_al_kernel(contexto, MEM_MEMORIA_CORRUPTA, NULL);
+        return;
+    }
+    log_info(logger_cpu, "PID: %d - Ejecutando: MOV_IN - Registro: %s - DF: %d", contexto->pid, registro, direccion_fisica);
+    // falta la comunicacion por socket con memoria
 }
 
 void ejecutar_mov_out(char* registro, t_contexto* contexto) {
