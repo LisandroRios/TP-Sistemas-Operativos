@@ -1,5 +1,6 @@
 #include "cpu.h"
 #include "instrucciones.h"
+#include <utils/utils.c>
 
 
 t_log* logger_cpu;
@@ -136,14 +137,14 @@ t_instruccion_code string_to_enum(char* nombre) {
     if (strcmp(nombre, "INIT_PROC") == 0) return INIT_PROC;
     if (strcmp(nombre, "EXIT") == 0) return EXIT;
 
-    return OP_;
+    return OP_ERROR;
 }
 
-void execute(char** partes, t_contexto* contexto) {
-    t_instruccion_code code = string_to_enum(partes[0]);
+void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto) {
+    codigo = string_to_enum(partes[0]);
     bool modifico_pc = false;
 
-    switch (code) {
+    switch (codigo) {
         // instrucciones que resuelve la CPU
         case NOOP: ejecutar_noop(contexto); break;
         case SET:  ejecutar_set(partes[1], partes[2], contexto); break;
@@ -167,7 +168,7 @@ void execute(char** partes, t_contexto* contexto) {
         case STDIN:
         case INIT_PROC:
         case EXIT:
-            gestionar_syscall(contexto, (t_op_code)code, partes);
+            gestionar_syscall(contexto, (t_op_code)codigo, partes);
             modifico_pc = true; // para q no incremente el pc, si el kernel lo maneja
             break;
 
@@ -183,7 +184,7 @@ void execute(char** partes, t_contexto* contexto) {
 
 void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes){
     t_paquete* paquete = crear_paquete();
-    paquete->codig_operacion = motivo;
+    paquete->codigo_operacion = motivo;
 
     agregar_a_paquete(paquete, &(contexto->pid), sizeof(int));
     agregar_a_paquete(paquete, &(contexto->pid), sizeof(t_registros));
@@ -201,3 +202,61 @@ void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes){
     log_info(logger_cpu, "PID: %d - Contexto devuelto al kernel por motivo: %d", contexto->pid, motivo);
 }
 
+
+void ciclo_de_instruccion(t_contexto* contexto) {
+    bool proceso_activo = true;
+
+    while(proceso_activo) {
+        char* instruccion_raw = fetch(contexto); // 1) pido instruccion a la memoria (fetch)
+        if(instruccion_raw == NULL) {
+            log_error(logger_cpu, "Error al obtener instrucción. Finalizando proceso.");
+            break;
+        }
+
+        char** partes = string_split(instruccion_raw, " "); // 2) decodificarr la instruccion (decode)
+        t_instruccion_code codigo = string_to_enum(partes[0]);
+        if (codigo == OP_ERROR) {
+            log_error(logger_cpu, "Instrucción desconocida: %s. Finalizando proceso.", partes[0]);
+            string_array_destroy(partes);
+            break;
+        }
+        
+        execute(codigo, partes, contexto); // 3) ejecutar la instruccion (execute)
+
+        if (hay_interrupcion()) { // 4) verificar si hay interrupciones o quantum (checkInterrupt)
+            log_info(logger_cpu, "## Interrupcion recibida. Devolviendo proceso al kernel.");
+            devolver_al_kernel(contexto, INTERRUPCION, NULL);
+            proceso_activo = false;
+        }
+        // limpieza general
+        if (codigo == EXIT) { // si la instruccion es EXIT, finaliza el proceso
+            proceso_activo = false;
+        }  
+        free(instruccion_raw);
+        string_array_destroy(partes);
+    }
+}
+
+bool hay_interrupcion() {
+    // esta funcion deberia revisar si el kernel envio una señal de interrupcion o si se cumplio el quantum.
+    // por ahora la dejo siempre en false para no complicar el desarrollo, pero la idea es que revise el socket del kernel antes o despues de cada instruccion.
+    return false;
+} //NO SE SI DEBERIA IMPLEMENTAR ESTA FUNCION O DEBERIA HACERLO CON CHECKINTERRUPT, AIUDA
+
+
+char* fetch(t_contexto* contexto) {
+    log_info(logger_cpu, "## PID: %d - FETCH - Program Counter: %d", contexto->pid, contexto->registros.PC);
+    // le pido la instruccion al kernel memory, mandando el pid y el pc.
+    enviar_operacion(fd_memoria, SOLICITAR_INSTRUCCION);
+    send(fd_memoria, &(contexto->pid), sizeof(int), 0);
+    send(fd_memoria, &(contexto->registros.PC), sizeof(uint32_t), 0);
+    // supongo q aca me quedo esperando hasta que me manden la instruccion, con el delay que puse en el .config
+    // recibo la instruccion.
+    char* instruccion = recibir_string(fd_memoria);
+    if (instruccion == NULL) {
+        log_error(logger_cpu, "Error al recibir instrucción del Kernel Memory");
+    } else {
+        log_info(logger_cpu, "Instrucción recibida: %s", instruccion);
+    }
+    return instruccion;
+}

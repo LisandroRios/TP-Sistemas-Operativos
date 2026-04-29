@@ -62,8 +62,11 @@ void cicloDeInstruccion(t_contexto* contexto);
 char* fetch(t_contexto* contexto);
 void* obtener_puntero_a_registro(t_contexto* contexto, char* nombre_registro);
 void decode(char* instruccion_raw, t_contexto* contexto);
-void execute(t_contexto* contexto);
+void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto);
 void checkInterrupt(t_contexto* contexto);
 void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes);
+bool hay_interrupcion();
+t_instruccion_code string_to_enum(char* nombre);
+
 
 #endif

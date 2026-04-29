@@ -23,6 +23,10 @@ typedef enum {
     HANDSHAKE_KERNEL_SCHEDULER,
     HANDSHAKE_OK,
     NUEVO_MEMORY_STICK,
+    // desalojos
+    INTERRUPCION,
+    FINALIZAR_PROCESO,
+    SOLICITAR_INSTRUCCION,
     } t_op_code;
 
 
