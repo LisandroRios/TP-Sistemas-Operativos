@@ -10,19 +10,19 @@ extern t_queue* cpuLibres; // Cola de procesos listos para ejecutar en CPU
 
 extern pthread_mutex_t mutexDispatcher;
 extern pthread_mutex_t mutexCpuId;
+extern pthread_mutex_t mutexIOId;
 extern pthread_cond_t condDispatcher;
+extern pthread_t hiloDispatcher;
 
 typedef enum{
     NEW, READY,EXEC, BLOCK, SUSPBLOCK, SUSPREADY, EXIT 
 } estadoProceso;
-
 
 typedef struct {
     uint32_t pid;
     estadoProceso estado;
     char* scriptPath; //instrucciones a ejecutar
     int prioridad;
-    int remainingQuantum;
     char* blockedBy; // porque esta bloqueado "SLEEP", "STDIN", "STDOUT", nombre del mutex "MUTEX_1", NULL si no está bloqueado
     char* mutexHolding; // mutex que tiene tomado, NULL si no tiene ninguno
 } t_pcb;
@@ -31,12 +31,26 @@ typedef struct {
     t_queue* newQueue;
     t_queue* readyQueue;   // FIFO o RR en CP2
     t_queue* blockQueue;   // esperando IO
-    t_list*  mutexList;    // lista de t_mutex*
-
+//  t_list*  mutexList;    // lista de t_mutex*
+    t_list*  modulosIO;    // modulosIO conectados
     int      nextPid;      // contador para asignar PIDs
 } t_scheduler;
 
 extern t_scheduler* scheduler;
+
+typedef struct {
+    uint32_t id;
+    int socket;
+    t_op_code tipo;      // "SLEEP", "STDIN", "STDOUT"
+    t_queue* cola;   // procesos esperando este módulo
+    bool ocupado;
+} t_modulo_io;
+
+typedef struct {
+    uint32_t pid;
+    int socketCpu;
+} t_args_timer;
+
 
 /*
 typedef struct {
@@ -54,5 +68,8 @@ void manejarInitProc(char* scriptPath, int priority);
 void* manejarCliente(void* arg);
 void* timerQuantum(void* arg);
 void* manejarConexionCpu(int socketCliente);
+void* manejarConexionIO(int socketCliente);
+void* dispatcher(void* arg);
+void encolarCpu(int socketCliente);
 
 #endif

@@ -6,9 +6,11 @@ t_queue* cpuLibres = NULL;
 char* scriptPathInicial = NULL;
 pthread_mutex_t mutexDispatcher = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutexCpuId = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutexIOId = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t  condDispatcher = PTHREAD_COND_INITIALIZER;
 char* algoritmoActual;
 int rrQuantum;
+t_list* modulosIO = NULL;
 
 int main(int argc, char* argv[]) {
     
@@ -51,16 +53,19 @@ int main(int argc, char* argv[]) {
     args->socket_servidor = socketServidor;
     args->handler = manejarCliente;
 
-    pthread_t hiloServidor;
-    pthread_create(&hiloServidor, NULL, atenderConexiones, args);
-    pthread_detach(hiloServidor);
-
     inicializarScheduler(); 
 
     // Creamos proceso principal
     t_pcb* procesoPrincipal = crearPcb(0, scriptPathInicial, PRIORIDAD_MAXIMA);
     admitirProceso(scheduler, procesoPrincipal); 
 
+    pthread_t hiloDispatcher;
+    pthread_create(&hiloDispatcher, NULL, dispatcher, NULL);
+    pthread_detach(hiloDispatcher);
+
+    pthread_t hiloServidor;
+    pthread_create(&hiloServidor, NULL, atenderConexiones, args);
+    pthread_join(hiloServidor, NULL); // queda bloqueado esperando
 
     config_destroy(config);
     return 0;
@@ -80,7 +85,6 @@ t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
     pcb->estado           = NEW;
     pcb->scriptPath       = strdup(scriptPath);
     pcb->prioridad        = priority;
-    pcb->remainingQuantum = 0;
     pcb->blockedBy        = NULL;
     pcb->mutexHolding     = NULL;
     
@@ -104,9 +108,10 @@ void inicializarScheduler() {
     scheduler->newQueue    = queue_create();
     scheduler->readyQueue  = queue_create();
     scheduler->blockQueue  = queue_create();
-    scheduler->mutexList   = list_create();
+//  scheduler->mutexList   = list_create();
     scheduler->nextPid     = 0;
     cpuLibres = queue_create();
+    scheduler->modulosIO = list_create();
 }
 
 void* manejarCliente(void* arg) {
@@ -122,7 +127,7 @@ void* manejarCliente(void* arg) {
             manejarConexionCpu(socketCliente);
             break;
         case HANDSHAKE_IO:
-            log_info(logger, "## Modulo IO conectado");
+            manejarConexionIO(socketCliente);
             break;
         case -1:
             log_error(logger, "## Error en el handshake, cerrando conexion");
@@ -146,38 +151,61 @@ void* manejarConexionCpu(int socketCliente) { // Recibe un file descriptor de la
     send(socketCliente, &miId, sizeof(uint32_t), 0);
     log_info(logger, "## CPU %i Conectada", miId);
 
-    while(1){
-
-        pthread_mutex_lock(&mutexDispatcher);
-        queue_push(cpuLibres, socketCliente);
-        pthread_cond_signal(&condDispatcher);
-        pthread_mutex_unlock(&mutexDispatcher);
-                
-        recv(socketCliente, &miId, sizeof(uint32_t), 0);
-        /*
-
-        while((op = recibir_operacion(socketCliente)) != -1) {
-            switch(op) {
-                case CPU_PROCESO_DESALOJADO:
-                    manejarDesalojo(socketCliente, ...);
-                    break;
-                case CPU_SYSCALL_IO:
-                    manejarSyscallIO(socketCliente, ...);
-                    break;
-                case CPU_SYSCALL_MUTEX:
-                    manejarSyscallMutex(socketCliente, ...);
-                    break;
-                }
-            }
+    encolarCpu(socketCliente);
+    t_op_code op;
+    
+    while((op = recibir_operacion(socketCliente)) != -1) {
+        switch(op) {
+            case CPU_PROCESO_DESALOJADO:
+                manejarDesalojo(socketCliente);
+                break;
+            case CPU_SYSCALL_IO:
+                manejarSyscallIO(socketCliente);
+                break;
+            case CPU_SYSCALL_MUTEX:
+                manejarSyscallMutex(socketCliente);
+                break;
+            default:
+                log_error(logger,  "interrupcion desconocida");
         }
-        */
+
+        encolarCpu(socketCliente);
     }
 }
 
-typedef struct {
-    uint32_t pid;
-    int socketCpu;
-} t_args_timer;
+void encolarCpu(int socketCliente) {
+
+    int* punteroFdSocket = malloc(sizeof(int));
+    *punteroFdSocket     = socketCliente; // para pasar puntero a queue_push y no un int
+
+    pthread_mutex_lock(&mutexDispatcher);
+    queue_push(cpuLibres, punteroFdSocket);
+    pthread_cond_signal(&condDispatcher);
+    pthread_mutex_unlock(&mutexDispatcher);
+}
+
+void* manejarConexionIO(int socketCliente) {
+
+    t_op_code tipoIO;
+    recv(socketCliente, &tipoIO, sizeof(t_op_code), 0); //recibimos el tipo de IO
+    log_info(logger, "## Modulo IO conectado");
+
+    static uint32_t IOId = 0;
+    pthread_mutex_lock(&mutexIOId);
+    uint32_t miId = IOId++;
+    pthread_mutex_unlock(&mutexIOId);
+
+    //creamos el struct de IO y le asignamos los valores correspondientes
+    t_modulo_io* moduloIO = malloc(sizeof(t_modulo_io));
+    moduloIO->id      = miId;
+    moduloIO->socket  = socketCliente;
+    moduloIO->tipo    = tipoIO;
+    moduloIO->cola    = queue_create();
+    moduloIO->ocupado = false;
+
+    while(1){}
+
+}
 
 void* dispatcher(void* arg) {
     while(1) {
