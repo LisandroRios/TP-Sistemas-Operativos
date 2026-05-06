@@ -25,6 +25,11 @@ int main(int argc, char* argv[]){
     pthread_create(&hilo_memory, NULL, escuchar_kernel_memory, NULL);
     pthread_detach(hilo_memory);
 
+    //hilo de interrupciones
+    pthread_t thread_interrupt;
+    pthread_create(&thread_interrupt, NULL, hilo_escucha_interrupciones, (void*)&fd_kernel_interrupt);
+    pthread_detach(thread_interrupt);
+
     while(1){
         log_info(logger_cpu, "Esperando proceso del Kernel...");
         //todavia no implementé el ciclo de instruccion, asi que de momento queda en bucel.

@@ -11,6 +11,9 @@ int fd_memoria;
 int fd_kernel_dispatch;
 t_list* lista_memory_sticks;
 pthread_mutex_t mutex_memory_sticks;
+bool interrupcion_pendiente = false;
+pthread_mutex_t mutex_interrupcion = PTHREAD_MUTEX_INITIALIZER;
+
 
 
 void inicializar_cpu(char* config_path, char* id) {
@@ -226,6 +229,9 @@ void ciclo_de_instruccion(t_contexto* contexto) {
 
         if (hay_interrupcion()) { // 4) verificar si hay interrupciones o quantum (checkInterrupt)
             log_info(logger_cpu, "## Interrupcion recibida. Devolviendo proceso al kernel.");
+            pthread_mutex_lock(&mutex_interrupcion);
+            interrupcion_pendiente = false;
+            pthread_mutex_unlock(&mutex_interrupcion);
             devolver_al_kernel(contexto, INTERRUPCION, NULL);
             proceso_activo = false;
         }
@@ -239,10 +245,35 @@ void ciclo_de_instruccion(t_contexto* contexto) {
 }
 
 bool hay_interrupcion() {
-    // esta funcion deberia revisar si el kernel envio una señal de interrupcion o si se cumplio el quantum.
-    // por ahora la dejo siempre en false para no complicar el desarrollo, pero la idea es que revise el socket del kernel antes o despues de cada instruccion.
-    return false;
-} //NO SE SI DEBERIA IMPLEMENTAR ESTA FUNCION O DEBERIA HACERLO CON CHECKINTERRUPT, AIUDA
+    bool resultado;
+    pthread_mutex_lock(&mutex_interrupcion);
+    resultado = interrupcion_pendiente;
+    pthread_mutex_unlock(&mutex_interrupcion);
+    return resultado;
+} 
+
+void* hilo_escucha_interrupciones(void* arg){
+    int socket_interrupt = *(int*)arg;
+
+    while(1){
+        t_op_code cod_op;
+
+        if (recv(socket_interrupt, &cod_op, sizeof(t_op_code), MSG_WAITALL) > 0) {
+            if (cod_op == INTERRUPCION) {
+                pthread_mutex_lock(&mutex_interrupcion);
+                interrupcion_pendiente = true;
+                pthread_mutex_unlock(&mutex_interrupcion);
+                log_info(logger_cpu, "## Interrupción recibida del kernel.");
+            }
+            else {
+                log_error(logger_cpu, "Se perdió la conexion de interrupciones con el kernel.");
+                break;
+            }
+        }
+    }
+
+    return NULL;
+}
 
 
 char* fetch(t_contexto* contexto) {

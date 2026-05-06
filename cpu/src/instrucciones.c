@@ -38,8 +38,24 @@ void ejecutar_mov_in(char* registro, t_contexto* contexto) {
 }
 
 void ejecutar_mov_out(char* registro, t_contexto* contexto) {
-    // hay que implementar: leer registro - mandar a memoria en DI
-    log_info(logger_cpu, "PID: %d - Ejecutando: MOV_OUT - %s", contexto->pid, registro);
+    uint32_t direccion_logica = (uint32_t)contexto->registros.DI;
+    uint32_t direccion_fisica = traducir_direccion(direccion_logica, contexto);
+    if(direccion_fisica == (uint32_t)-1) {
+        log_error(logger_cpu, "Error al traducir direccion logica %d. Finalizando proceso.", direccion_logica);
+        devolver_al_kernel(contexto, MEM_MEMORIA_CORRUPTA, NULL);
+        return;
+    }
+    void* ptr_registro = obtener_puntero_a_registro(contexto, nombre_registro);
+    int tamaño = (strlen(nombre_registro) == 2) ? 1 : 4;
+    log_info(logger_cpu, "PID: %d - Ejecutando: MOV_OUT - %s - DF: %d - Tamaño: %d", contexto->pid, registro, direccion_fisica, tamaño);
+    /*Segun lo q vi, acá deberia ir lo de mandar paquetes. tengo q mandar a memoria: [PID, dir fisica, tam, valor del registro]
+    if (tamaño == 1){
+        uint8_t valor = *((uint8_t*)ptr_registro);
+        enviar_escritura_a_memoria(direccion_fisica, valor, contexto->pid);
+    } else{
+        uint32_t valor = *((uint32_t*)ptr_registro);
+        enviar_escritura_a_memoria(direccion_fisica, valor, contexto->pid);     
+    } */
 }
 
 void ejecutar_sum(char* reg_destino, char* reg_origen, t_contexto* contexto) {
@@ -93,8 +109,13 @@ bool ejecutar_jnz(char* registro, char* nueva_instruccion, t_contexto* contexto)
 }
 
 
-void ejecutar_copy_mem(char* tamaño, t_contexto* contexto){
-    log_info(logger_cpu, "PID: %d - Ejecutando: COPY_MEM - %s", contexto->pid, tamaño);
+void ejecutar_copy_mem(char* tamaño, t_contexto* contexto){ //al pp este tamaño
+    uint32_t df_origen = traducir_direccion(contexto->registros.SI, contexto);
+    uint32_t df_destino = traducir_direccion(contexto->registros.DI, contexto);
+    if (df_origen != -1 && df_destino != 1) {
+        log_info(logger_cpu, "PID: %d - Ejecutando: COPY_MEM - Origen DF: %d - Destino DF: %d", contexto->pid, df_origen, df_destino);
+        //me falta enviar_copy_a_memoria(df_origen, df_destino, contexto->pid);
+    }
 }
 
 
