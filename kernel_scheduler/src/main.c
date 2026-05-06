@@ -7,17 +7,22 @@ char* scriptPathInicial = NULL;
 pthread_mutex_t mutexDispatcher = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutexCpuId = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t  condDispatcher = PTHREAD_COND_INITIALIZER;
+char* algoritmoActual;
+int rrQuantum;
 
 int main(int argc, char* argv[]) {
     
-    logger = log_create("log.log", "ServidorScheduler", 1, LOG_LEVEL_DEBUG);
-
     t_config* config = config_create(argv[1]);
     scriptPathInicial = argv[2]; 
 
+    char* nivelLog               = config_get_string_value(config, "LOG_LEVEL");
     char* puertoEscucha          = config_get_string_value(config, "PUERTO_ESCUCHA");
     char* ipKernelMemory         = config_get_string_value(config, "IP_KERNEL_MEMORY");
     char* puertoKernelMemory     = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
+    algoritmoActual              = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
+    rrQuantum                    = config_get_int_value(config, "RR_QUANTUM");
+
+    logger = log_create("log.log", "ServidorScheduler", 1, log_level_from_string(nivelLog));
 
     // Conectar con Kernel Memory
     int socketKernelMemory = crear_conexion(ipKernelMemory, puertoKernelMemory);
@@ -114,37 +119,7 @@ void* manejarCliente(void* arg) {
 
     switch (operacion) {
         case HANDSHAKE_CPU:
-
-            static uint32_t cpuId = 0;
-            pthread_mutex_lock(&mutexCpuId);
-            uint32_t miId = cpuId++;
-            pthread_mutex_unlock(&mutexCpuId);
-
-            send(socketCliente, &miId, sizeof(uint32_t), 0);
-            log_info(logger, "## CPU %i Conectada", miId);
-
-            uint32_t* socketCpu = malloc(sizeof(uint32_t)); // Guardamos el socket de la CPU como libre
-            *socketCpu = socketCliente;
-
-            pthread_mutex_lock(&mutexDispatcher);
-            queue_push(cpuLibres, socketCpu);
-            pthread_cond_signal(&condDispatcher);
-            pthread_mutex_unlock(&mutexDispatcher);
-/*
-            while((op = recibir_operacion(socketCliente)) != -1) {
-                switch(op) {
-                    case CPU_PROCESO_DESALOJADO:
-                        manejarDesalojo(socketCliente, ...);
-                        break;
-                    case CPU_SYSCALL_IO:
-                        manejarSyscallIO(socketCliente, ...);
-                        break;
-                    case CPU_SYSCALL_MUTEX:
-                        manejarSyscallMutex(socketCliente, ...);
-                        break;
-                    }
-                }
-*/
+            manejarConexionCpu(socketCliente);
             break;
         case HANDSHAKE_IO:
             log_info(logger, "## Modulo IO conectado");
@@ -160,6 +135,49 @@ void* manejarCliente(void* arg) {
     }
     return NULL;
 }
+
+void* manejarConexionCpu(int socketCliente) { // Recibe un file descriptor de la CPU que se conectó
+
+    static uint32_t cpuId = 0;
+    pthread_mutex_lock(&mutexCpuId);
+    uint32_t miId = cpuId++;
+    pthread_mutex_unlock(&mutexCpuId);
+
+    send(socketCliente, &miId, sizeof(uint32_t), 0);
+    log_info(logger, "## CPU %i Conectada", miId);
+
+    while(1){
+
+        pthread_mutex_lock(&mutexDispatcher);
+        queue_push(cpuLibres, socketCliente);
+        pthread_cond_signal(&condDispatcher);
+        pthread_mutex_unlock(&mutexDispatcher);
+                
+        recv(socketCliente, &miId, sizeof(uint32_t), 0);
+        /*
+
+        while((op = recibir_operacion(socketCliente)) != -1) {
+            switch(op) {
+                case CPU_PROCESO_DESALOJADO:
+                    manejarDesalojo(socketCliente, ...);
+                    break;
+                case CPU_SYSCALL_IO:
+                    manejarSyscallIO(socketCliente, ...);
+                    break;
+                case CPU_SYSCALL_MUTEX:
+                    manejarSyscallMutex(socketCliente, ...);
+                    break;
+                }
+            }
+        }
+        */
+    }
+}
+
+typedef struct {
+    uint32_t pid;
+    int socketCpu;
+} t_args_timer;
 
 void* dispatcher(void* arg) {
     while(1) {
@@ -181,8 +199,32 @@ void* dispatcher(void* arg) {
         // Mandar PID a la CPU
         enviar_operacion(*socketCpu, SCHED_DESPACHAR_PROCESO);
         send(*socketCpu, &pcb->pid, sizeof(uint32_t), 0);
-        
-        free(socketCpu);
+
+        if(strcmp(algoritmoActual, "RR") == 0) {
+            t_args_timer* args = malloc(sizeof(t_args_timer));
+            args->pid = pcb->pid;
+            args->socketCpu = *socketCpu;  // el socket de esa CPU específica
+            
+            pthread_t hiloTimer;
+            pthread_create(&hiloTimer, NULL, timerQuantum, args);
+            pthread_detach(hiloTimer);
+        }
+
     }
+    return NULL;
+}
+
+void* timerQuantum(void* arg) {
+    t_args_timer* args = (t_args_timer*)arg;
+    uint32_t pid = args->pid;
+    int socketCpu = args->socketCpu;
+    free(args);
+
+    usleep(rrQuantum * 1000); // milisegs a microsegs
+
+    // mandar interrupción a esa CPU
+    enviar_operacion(socketCpu, SCHED_INTERRUPCION_CPU);
+    send(socketCpu, &pid, sizeof(uint32_t), 0);
+
     return NULL;
 }

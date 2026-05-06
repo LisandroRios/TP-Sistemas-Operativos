@@ -52,5 +52,7 @@ void admitirProceso(t_scheduler* scheduler, t_pcb* pcb);
 void inicializarScheduler();
 void manejarInitProc(char* scriptPath, int priority);
 void* manejarCliente(void* arg);
+void* timerQuantum(void* arg);
+void* manejarConexionCpu(int socketCliente);
 
 #endif
