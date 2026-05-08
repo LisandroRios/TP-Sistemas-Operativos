@@ -12,8 +12,6 @@ int main(int argc, char* argv[]) {
     return 1;
     }
 
-    // 1. Logger 
-    logger = log_create("io.log", argv[2], 1, LOG_LEVEL_DEBUG);
 
     // 2. Leer config
     t_config* config = config_create(argv[1]);
@@ -21,7 +19,7 @@ int main(int argc, char* argv[]) {
     char* puerto_scheduler = config_get_string_value(config, "PUERTO_KERNEL_SCHEDULER");
     char* nivel_log = config_get_string_value(config, "LOG_LEVEL");
 
-    log_destroy(logger);
+    
     logger = log_create("io.log", argv[2], 1, log_level_from_string(nivel_log));
 
     // 3. Conectarse al Scheduler
@@ -54,8 +52,8 @@ int main(int argc, char* argv[]) {
             break;
         }
          // Recibir el PID del proceso que está haciendo la IO
-        int pid;
-        recv(socketScheduler, &pid, sizeof(int), MSG_WAITALL);
+        u_int32_t pid;
+        recv(socketScheduler, &pid, sizeof(u_int32_t), MSG_WAITALL);
         // Log obligatorio del enunciado
         log_info(logger, "## PID: %d - Inicio de IO", pid);
 
@@ -92,11 +90,11 @@ int main(int argc, char* argv[]) {
 
 // El scheduler nos manda cuánto tiempo dormir
 // Nosotros dormimos ese tiempo y listo
-void ejecutar_sleep(int socketScheduler, int pid) {
+void ejecutar_sleep(int socketScheduler, u_int32_t pid) {
     
     // Recibir el tiempo en milisegundos que manda el scheduler
-    int tiempo_ms;
-    recv(socketScheduler, &tiempo_ms, sizeof(int), MSG_WAITALL);
+    u_int32_t tiempo_ms;
+    recv(socketScheduler, &tiempo_ms, sizeof(u_int32_t), MSG_WAITALL);
     
     // Log obligatorio del enunciado
     log_info(logger, "## PID: %d - Haciendo sleep por %d milisegundos.", pid, tiempo_ms);
@@ -109,11 +107,11 @@ void ejecutar_sleep(int socketScheduler, int pid) {
 // ========== STDIN ==========
 // El scheduler nos dice cuántos bytes leer del teclado
 // Nosotros leemos, y le devolvemos esos bytes al scheduler
-void ejecutar_stdin(int socketScheduler, int pid) {
+void ejecutar_stdin(int socketScheduler, u_int32_t pid) {
     
     // Recibir cuántos bytes tiene que leer el usuario
-    int cantidad;
-    recv(socketScheduler, &cantidad, sizeof(int), MSG_WAITALL);
+    u_int32_t cantidad;
+    recv(socketScheduler, &cantidad, sizeof(u_int32_t), MSG_WAITALL);
     
     // Log obligatorio del enunciado
     log_info(logger, "## PID: %d - Ingrese %d caracteres:", pid, cantidad);
@@ -151,11 +149,11 @@ void ejecutar_stdin(int socketScheduler, int pid) {
 // ========== STDOUT ==========
 // El scheduler nos manda bytes para imprimir en pantalla
 // Nosotros los imprimimos y avisamos que terminamos
-void ejecutar_stdout(int socketScheduler, int pid) {
+void ejecutar_stdout(int socketScheduler, u_int32_t pid) {
     
     // Recibir el contenido que manda el scheduler
     // recibir_buffer recibe primero el tamaño y después los datos
-    int tamanio;
+    u_int32_t tamanio;
     void* contenido = recibir_buffer(&tamanio, socketScheduler);
     
     // Los bytes que recibimos no tienen terminador de string
