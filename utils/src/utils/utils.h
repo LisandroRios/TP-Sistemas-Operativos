@@ -27,6 +27,7 @@ typedef enum {
     INTERRUPCION,
     FINALIZAR_PROCESO,
     SOLICITAR_INSTRUCCION,
+    SEG_FAULT,
     } t_op_code;
 
 

@@ -28,7 +28,7 @@ void* atender_conexiones(void* arg) {
     return NULL;
 }
 
-/*void* serializar_paquete(t_paquete* paquete, int bytes)
+void* serializar_paquete(t_paquete* paquete, int bytes)
 {
 	void * magic = malloc(bytes);
 	int desplazamiento = 0;
@@ -41,7 +41,7 @@ void* atender_conexiones(void* arg) {
 	desplazamiento+= paquete->buffer->size;
 
 	return magic;
-}*/
+}
 
 int crear_conexion(char *ip, char* puerto)
 {
@@ -100,7 +100,7 @@ int crear_conexion(char *ip, char* puerto)
 
 	free(a_enviar);
 	eliminar_paquete(paquete);
-}
+}*/
 
 
 void crear_buffer(t_paquete* paquete)
@@ -113,7 +113,7 @@ void crear_buffer(t_paquete* paquete)
 t_paquete* crear_paquete(void)
 {
 	t_paquete* paquete = malloc(sizeof(t_paquete));
-	paquete->codigo_operacion = PAQUETE;
+	paquete->codigo_operacion = 0;
 	crear_buffer(paquete);
 	return paquete;
 }
@@ -143,7 +143,7 @@ void eliminar_paquete(t_paquete* paquete)
 	free(paquete->buffer->stream);
 	free(paquete->buffer);
 	free(paquete);
-}*/
+}
 
 void liberar_conexion(int socket_cliente)
 {

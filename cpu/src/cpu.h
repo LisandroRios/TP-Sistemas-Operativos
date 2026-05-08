@@ -57,6 +57,7 @@ extern t_config* config_cpu;
 extern char* cpu_id;
 extern int fd_memoria;
 extern int fd_kernel_dispatch;
+extern int fd_kernel_interrupt;
 extern t_list* lista_memory_sticks;
 extern pthread_mutex_t mutex_memory_sticks;
 extern int tam_max_segmento;
@@ -66,16 +67,17 @@ extern int tam_max_segmento;
 void inicializar_cpu(char* config_path, char* id);
 void conectar_servidores();
 void* escuchar_kernel_memory(void* arg);
-void cicloDeInstruccion(t_contexto* contexto);
+void ciclo_de_instruccion(t_contexto* contexto);
 char* fetch(t_contexto* contexto);
 void* obtener_puntero_a_registro(t_contexto* contexto, char* nombre_registro);
-void decode(char* instruccion_raw, t_contexto* contexto);
-void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto);
+void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto, bool* modifico_pc);
 void checkInterrupt(t_contexto* contexto);
-void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes);
+void devolver_al_kernel(t_contexto* contexto, op_code motivo, char** partes);
 bool hay_interrupcion();
 t_instruccion_code string_to_enum(char* nombre);
-uint32_t traducir_direccion(uint32_t direccion_logica, t_contexto* contexto);
+bool es_registro_8bit(char* reg);
+uint32_t traducir_direccion(uint32_t direccion_logica, uint32_t tamaño_operacion, t_contexto* contexto);
+void* hilo_escucha_interrupciones(void* arg);
 
 
 #endif
