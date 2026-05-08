@@ -1,4 +1,94 @@
 #include <utils/utils.h>
+#include <main.h>
+
+
+int main(int argc, char* argv[]) {
+    // argv[1] = path al config
+    // argv[2] = tipo de IO (STDIN, STDOUT, SLEEP)
+
+
+    if(argc < 3) {
+    printf("Uso: ./io [config] [SLEEP|STDIN|STDOUT]\n");
+    return 1;
+    }
+
+    // 1. Logger 
+    logger = log_create("io.log", argv[2], 1, LOG_LEVEL_DEBUG);
+
+    // 2. Leer config
+    t_config* config = config_create(argv[1]);
+    char* ip_scheduler     = config_get_string_value(config, "IP_KERNEL_SCHEDULER");
+    char* puerto_scheduler = config_get_string_value(config, "PUERTO_KERNEL_SCHEDULER");
+    char* nivel_log = config_get_string_value(config, "LOG_LEVEL");
+
+    log_destroy(logger);
+    logger = log_create("io.log", argv[2], 1, log_level_from_string(nivel_log));
+
+    // 3. Conectarse al Scheduler
+    int socketScheduler = crear_conexion(ip_scheduler, puerto_scheduler);
+    if(socketScheduler < 0) {
+        log_error(logger, "No se pudo conectar al Scheduler");
+        return -1;
+    }
+    log_info(logger, "## Conectado a Kernel Scheduler");
+
+    // Handshake: le avisamos al Scheduler que somos un módulo IO
+    enviar_operacion(socketScheduler, HANDSHAKE_IO);
+    log_info(logger, "Handshake enviado al Scheduler");
+
+    // También le mandamos el tipo (SLEEP, STDIN o STDOUT)
+    // para que el Scheduler sepa qué tipo de IO somos
+    // y pueda guardar nuestro socket en la variable correcta
+    t_op_code tipoIO;
+    if(strcmp(argv[2], "SLEEP") == 0)       tipoIO = SCHED_IO_SLEEP;
+    else if(strcmp(argv[2], "STDIN") == 0)  tipoIO = SCHED_IO_STDIN;
+    else if(strcmp(argv[2], "STDOUT") == 0) tipoIO = SCHED_IO_STDOUT;
+    send(socketScheduler, &tipoIO, sizeof(t_op_code), 0);
+
+
+    // 5. Quedarse esperando órdenes del Scheduler
+    while(1) {
+        int orden = recibir_operacion(socketScheduler);
+        if(orden < 0) {
+            log_error(logger, "Se perdio la conexion con el Scheduler");
+            break;
+        }
+         // Recibir el PID del proceso que está haciendo la IO
+        int pid;
+        recv(socketScheduler, &pid, sizeof(int), MSG_WAITALL);
+        // Log obligatorio del enunciado
+        log_info(logger, "## PID: %d - Inicio de IO", pid);
+
+        // Ejecutar la operación correspondiente según el tipo de orden
+        switch(orden) {
+            case SCHED_IO_SLEEP:
+                ejecutar_sleep(socketScheduler, pid);
+                break;
+            case SCHED_IO_STDIN:
+                ejecutar_stdin(socketScheduler, pid);
+                break;
+            case SCHED_IO_STDOUT:
+                ejecutar_stdout(socketScheduler, pid);
+                break;
+            default:
+                log_warning(logger, "Operacion desconocida: %d", orden);
+                break;
+        }
+        
+
+        // Log obligatorio del enunciado
+        log_info(logger, "## PID: %d - Fin de IO", pid);
+
+        // Avisarle al Scheduler que terminamos la IO
+        // El Scheduler usa esto para mover el proceso de BLOCK a READY
+        enviar_operacion(socketScheduler, IO_FIN_OPERACION);
+    }
+
+
+    liberar_conexion(socketScheduler);
+    config_destroy(config);
+    return 0;
+}
 
 // El scheduler nos manda cuánto tiempo dormir
 // Nosotros dormimos ese tiempo y listo
@@ -78,89 +168,4 @@ void ejecutar_stdout(int socketScheduler, int pid) {
     // Log obligatorio del enunciado
     log_info(logger, "## PID: %d - %s", pid, texto);
     free(texto);
-}
-
-
-int main(int argc, char* argv[]) {
-    // argv[1] = path al config
-    // argv[2] = tipo de IO (STDIN, STDOUT, SLEEP)
-
-
-    if(argc < 3) {
-    printf("Uso: ./io [config] [SLEEP|STDIN|STDOUT]\n");
-    return 1;
-    }
-
-    // 1. Logger 
-    logger = log_create("io.log", argv[2], 1, LOG_LEVEL_DEBUG);
-
-    // 2. Leer config
-    t_config* config = config_create(argv[1]);
-    char* ip_scheduler     = config_get_string_value(config, "IP_KERNEL_SCHEDULER");
-    char* puerto_scheduler = config_get_string_value(config, "PUERTO_KERNEL_SCHEDULER");
-    char* nivel_log = config_get_string_value(config, "LOG_LEVEL");
-
-    log_destroy(logger);
-    logger = log_create("io.log", argv[2], 1, log_level_from_string(nivel_log));
-
-    // 3. Conectarse al Scheduler
-    int socketScheduler = crear_conexion(ip_scheduler, puerto_scheduler);
-    if(socketScheduler < 0) {
-        log_error(logger, "No se pudo conectar al Scheduler");
-        return -1;
-    }
-    log_info(logger, "## Conectado a Kernel Scheduler");
-
-    // Handshake: le avisamos al Scheduler que somos un módulo IO
-    enviar_operacion(socketScheduler, HANDSHAKE_IO);
-    log_info(logger, "Handshake enviado al Scheduler");
-
-    // También le mandamos el tipo (SLEEP, STDIN o STDOUT)
-    // para que el Scheduler sepa qué tipo de IO somos
-    // y pueda guardar nuestro socket en la variable correcta
-    enviar_string(socketScheduler, argv[2]);
-
-
-    // 5. Quedarse esperando órdenes del Scheduler
-    while(1) {
-        int orden = recibir_operacion(socketScheduler);
-        if(orden < 0) {
-            log_error(logger, "Se perdio la conexion con el Scheduler");
-            break;
-        }
-         // Recibir el PID del proceso que está haciendo la IO
-        int pid;
-        recv(socketScheduler, &pid, sizeof(int), MSG_WAITALL);
-        // Log obligatorio del enunciado
-        log_info(logger, "## PID: %d - Inicio de IO", pid);
-
-        // Ejecutar la operación correspondiente según el tipo de orden
-        switch(orden) {
-            case SCHED_IO_SLEEP:
-                ejecutar_sleep(socketScheduler, pid);
-                break;
-            case SCHED_IO_STDIN:
-                ejecutar_stdin(socketScheduler, pid);
-                break;
-            case SCHED_IO_STDOUT:
-                ejecutar_stdout(socketScheduler, pid);
-                break;
-            default:
-                log_warning(logger, "Operacion desconocida: %d", orden);
-                break;
-        }
-        
-
-        // Log obligatorio del enunciado
-        log_info(logger, "## PID: %d - Fin de IO", pid);
-
-        // Avisarle al Scheduler que terminamos la IO
-        // El Scheduler usa esto para mover el proceso de BLOCK a READY
-        enviar_operacion(socketScheduler, IO_FIN_OPERACION);
-    }
-
-
-    liberar_conexion(socketScheduler);
-    config_destroy(config);
-    return 0;
 }
