@@ -1,16 +1,26 @@
 #include <utils/utils.h>
+#include <main.h>
+
 
 int main(int argc, char* argv[]) {
     // argv[1] = path al config
     // argv[2] = tipo de IO (STDIN, STDOUT, SLEEP)
 
-    // 1. Logger 
-    logger = log_create("io.log", argv[2], 1, LOG_LEVEL_DEBUG);
+
+    if(argc < 3) {
+    printf("Uso: ./io [config] [SLEEP|STDIN|STDOUT]\n");
+    return 1;
+    }
+
 
     // 2. Leer config
     t_config* config = config_create(argv[1]);
     char* ip_scheduler     = config_get_string_value(config, "IP_KERNEL_SCHEDULER");
     char* puerto_scheduler = config_get_string_value(config, "PUERTO_KERNEL_SCHEDULER");
+    char* nivel_log = config_get_string_value(config, "LOG_LEVEL");
+
+    
+    logger = log_create("io.log", argv[2], 1, log_level_from_string(nivel_log));
 
     // 3. Conectarse al Scheduler
     int socketScheduler = crear_conexion(ip_scheduler, puerto_scheduler);
@@ -18,13 +28,21 @@ int main(int argc, char* argv[]) {
         log_error(logger, "No se pudo conectar al Scheduler");
         return -1;
     }
-    log_info(logger, "Conectado al Scheduler");
+    log_info(logger, "## Conectado a Kernel Scheduler");
 
-    // 4. Mandar el handshake
-    // Le avisa al Scheduler "soy un módulo IO"
-    int operacion = HANDSHAKE_IO;
-    send(socketScheduler, &operacion, sizeof(int), 0);
+    // Handshake: le avisamos al Scheduler que somos un módulo IO
+    enviar_operacion(socketScheduler, HANDSHAKE_IO);
     log_info(logger, "Handshake enviado al Scheduler");
+
+    // También le mandamos el tipo (SLEEP, STDIN o STDOUT)
+    // para que el Scheduler sepa qué tipo de IO somos
+    // y pueda guardar nuestro socket en la variable correcta
+    t_op_code tipoIO;
+    if(strcmp(argv[2], "SLEEP") == 0)       tipoIO = SCHED_IO_SLEEP;
+    else if(strcmp(argv[2], "STDIN") == 0)  tipoIO = SCHED_IO_STDIN;
+    else if(strcmp(argv[2], "STDOUT") == 0) tipoIO = SCHED_IO_STDOUT;
+    send(socketScheduler, &tipoIO, sizeof(t_op_code), 0);
+
 
     // 5. Quedarse esperando órdenes del Scheduler
     while(1) {
@@ -33,11 +51,119 @@ int main(int argc, char* argv[]) {
             log_error(logger, "Se perdio la conexion con el Scheduler");
             break;
         }
-        log_info(logger, "Recibi una orden del Scheduler: %d", orden);
+         // Recibir el PID del proceso que está haciendo la IO
+        u_int32_t pid;
+        recv(socketScheduler, &pid, sizeof(u_int32_t), MSG_WAITALL);
+        // Log obligatorio del enunciado
+        log_info(logger, "## PID: %d - Inicio de IO", pid);
+
+        // Ejecutar la operación correspondiente según el tipo de orden
+        switch(orden) {
+            case SCHED_IO_SLEEP:
+                ejecutar_sleep(socketScheduler, pid);
+                break;
+            case SCHED_IO_STDIN:
+                ejecutar_stdin(socketScheduler, pid);
+                break;
+            case SCHED_IO_STDOUT:
+                ejecutar_stdout(socketScheduler, pid);
+                break;
+            default:
+                log_warning(logger, "Operacion desconocida: %d", orden);
+                break;
+        }
+        
+
+        // Log obligatorio del enunciado
+        log_info(logger, "## PID: %d - Fin de IO", pid);
+
+        // Avisarle al Scheduler que terminamos la IO
+        // El Scheduler usa esto para mover el proceso de BLOCK a READY
+        enviar_operacion(socketScheduler, IO_FIN_OPERACION);
     }
 
 
     liberar_conexion(socketScheduler);
     config_destroy(config);
     return 0;
+}
+
+// El scheduler nos manda cuánto tiempo dormir
+// Nosotros dormimos ese tiempo y listo
+void ejecutar_sleep(int socketScheduler, u_int32_t pid) {
+    
+    // Recibir el tiempo en milisegundos que manda el scheduler
+    u_int32_t tiempo_ms;
+    recv(socketScheduler, &tiempo_ms, sizeof(u_int32_t), MSG_WAITALL);
+    
+    // Log obligatorio del enunciado
+    log_info(logger, "## PID: %d - Haciendo sleep por %d milisegundos.", pid, tiempo_ms);
+    
+    // usleep recibe microsegundos, entonces multiplicamos por 1000
+    // 1 milisegundo = 1000 microsegundos
+    usleep(tiempo_ms * 1000);
+}
+
+// ========== STDIN ==========
+// El scheduler nos dice cuántos bytes leer del teclado
+// Nosotros leemos, y le devolvemos esos bytes al scheduler
+void ejecutar_stdin(int socketScheduler, u_int32_t pid) {
+    
+    // Recibir cuántos bytes tiene que leer el usuario
+    u_int32_t cantidad;
+    recv(socketScheduler, &cantidad, sizeof(u_int32_t), MSG_WAITALL);
+    
+    // Log obligatorio del enunciado
+    log_info(logger, "## PID: %d - Ingrese %d caracteres:", pid, cantidad);
+    
+    // Crear un buffer del tamaño exacto, inicializado en \0
+    // Si el usuario escribe menos caracteres de los pedidos,
+    // el resto queda en \0 como pide el enunciado
+    char* buffer = malloc(cantidad);
+    memset(buffer, '\0', cantidad);
+    
+    // Leer una línea completa del teclado
+    // getline reserva memoria sola y lee hasta que el usuario aprieta Enter
+    char* linea = NULL;
+    size_t len = 0;
+    getline(&linea, &len, stdin);
+    
+    // Calcular cuántos caracteres escribió el usuario
+    int leido = strlen(linea);
+    
+    // Sacar el \n que agrega el Enter al final
+    if(leido > 0 && linea[leido-1] == '\n') leido--;
+    
+    // Si el usuario escribió más de lo pedido, cortamos
+    // Si escribió menos, copiamos solo lo que escribió (el resto queda en \0)
+    int a_copiar = leido < cantidad ? leido : cantidad;
+    memcpy(buffer, linea, a_copiar);
+    free(linea);
+    
+    // Mandar los bytes leídos al scheduler
+    // enviar_buffer manda primero el tamaño y después los datos
+    enviar_buffer(socketScheduler, buffer, cantidad);
+    free(buffer);
+}
+
+// ========== STDOUT ==========
+// El scheduler nos manda bytes para imprimir en pantalla
+// Nosotros los imprimimos y avisamos que terminamos
+void ejecutar_stdout(int socketScheduler, u_int32_t pid) {
+    
+    // Recibir el contenido que manda el scheduler
+    // recibir_buffer recibe primero el tamaño y después los datos
+    u_int32_t tamanio;
+    void* contenido = recibir_buffer(&tamanio, socketScheduler);
+    
+    // Los bytes que recibimos no tienen terminador de string
+    // Le agregamos un \0 al final para poder imprimirlo con log_info
+    char* texto = malloc(tamanio + 1);
+    memcpy(texto, contenido, tamanio);
+    texto[tamanio] = '\0';
+    free(contenido);
+    
+    // Log obligatorio del enunciado
+    log_info(logger, "## PID: %d - %s", pid, texto);
+    free(texto);
 }
