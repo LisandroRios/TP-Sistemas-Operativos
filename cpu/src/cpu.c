@@ -184,7 +184,7 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto, boo
             break;
         }
 }
-
+//------------ tengo que mandarle a km el contexto, no al scheduler
 void devolver_al_kernel(t_contexto* contexto, op_code motivo, char** partes){
     t_paquete* paquete = crear_paquete();
     paquete->codigo_operacion = motivo;
