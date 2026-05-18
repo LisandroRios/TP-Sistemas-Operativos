@@ -13,6 +13,7 @@ extern pthread_mutex_t mutexCpuId;
 extern pthread_mutex_t mutexIOId;
 extern pthread_cond_t condDispatcher;
 extern pthread_t hiloDispatcher;
+extern t_list* listaPcbs;
 
 typedef enum{
     NEW, READY,EXEC, BLOCK, SUSPBLOCK, SUSPREADY, EXIT 
@@ -62,6 +63,7 @@ typedef struct {
 
 
 t_pcb* crearPcb(int pid, char* scriptPath, int priority);
+t_pcb* buscarPcb(uint32_t pid);
 void admitirProceso(t_scheduler* scheduler, t_pcb* pcb);
 void inicializarScheduler();
 void manejarInitProc(char* scriptPath, int priority);
@@ -71,5 +73,8 @@ void* manejarConexionCpu(int socketCliente);
 void* manejarConexionIO(int socketCliente);
 void* dispatcher(void* arg);
 void encolarCpu(int socketCliente);
+void manejarDesalojo(int socketCliente);
+void manejarSyscallIO(int socketCliente);
+void manejarSyscallMutex(int socketCliente);
 
 #endif

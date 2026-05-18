@@ -11,6 +11,7 @@ pthread_cond_t  condDispatcher = PTHREAD_COND_INITIALIZER;
 char* algoritmoActual;
 int rrQuantum;
 t_list* modulosIO = NULL;
+t_list* listaPcbs = NULL;
 
 int main(int argc, char* argv[]) {
     
@@ -87,6 +88,8 @@ t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
     pcb->prioridad        = priority;
     pcb->blockedBy        = NULL;
     pcb->mutexHolding     = NULL;
+
+    list_add(listaPcbs, pcb);
     
     log_info(logger, "## (%i) Se crea el proceso - Estado: NEW", pid);
     return pcb;
@@ -112,6 +115,7 @@ void inicializarScheduler() {
     scheduler->nextPid     = 0;
     cpuLibres = queue_create();
     scheduler->modulosIO = list_create();
+    listaPcbs = list_create();
 }
 
 void* manejarCliente(void* arg) {
@@ -187,7 +191,7 @@ void encolarCpu(int socketCliente) {
 void* manejarConexionIO(int socketCliente) {
 
     t_op_code tipoIO;
-    recv(socketCliente, &tipoIO, sizeof(t_op_code), 0); //recibimos el tipo de IO
+    recv(socketCliente, &tipoIO, sizeof(t_op_code), MSG_WAITALL); //recibimos el tipo de IO
     log_info(logger, "## Modulo IO conectado");
 
     static uint32_t IOId = 0;
@@ -256,3 +260,50 @@ void* timerQuantum(void* arg) {
 
     return NULL;
 }
+
+void manejarDesalojo(int socketCliente) {
+//recibo pid y motivo
+uint32_t pid;
+uint8_t motivo;
+recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+recv(socketCliente, &motivo, sizeof(uint8_t), MSG_WAITALL);
+
+    t_pcb* pcb = buscarPcb(pid);
+
+    switch(motivo) {
+        case MOTIVO_FIN_QUANTUM:
+            log_info(logger, "## (%d) - Desalojado por fin de quantum", pid);
+            pcb->estado = READY;
+            log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pid);
+            pthread_mutex_lock(&mutexDispatcher);
+            queue_push(scheduler->readyQueue, pcb);
+            pthread_cond_signal(&condDispatcher);
+            pthread_mutex_unlock(&mutexDispatcher);
+            break;
+
+        case MOTIVO_EXIT:
+            pcb->estado = EXIT;
+            log_info(logger, "## (%d) Pasa del estado EXEC al estado EXIT", pid);
+            log_info(logger, "## (%d) finalizó su ejecución con motivo de EXIT", pid);
+            break;
+
+        case MOTIVO_SEG_FAULT:
+            pcb->estado = EXIT;
+            log_info(logger, "## (%d) Pasa del estado EXEC al estado EXIT", pid);
+            log_info(logger, "## (%d) finalizó su ejecución con motivo de SEG_FAULT", pid);
+            break;
+    }
+
+}
+
+t_pcb* buscarPcb(uint32_t pid) {
+    for(int i = 0; i < list_size(listaPcbs); i++) {
+        t_pcb* pcb = list_get(listaPcbs, i);
+        if(pcb->pid == pid) return pcb;
+    }
+    return NULL;
+}
+
+void manejarSyscallIO(int socketCliente);
+
+void manejarSyscallMutex(int socketCliente);
