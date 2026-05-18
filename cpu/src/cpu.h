@@ -2,6 +2,12 @@
 #define CPU_H_
 
 #include <utils/utils.h>
+#include <commons/log.h>
+
+// log_warning puede no estar definido en todas las versiones de commons; lo definimos como fallback
+#ifndef log_warning
+#define log_warning(logger, ...) log_info(logger, "[WARN] " __VA_ARGS__)
+#endif
 
 //-------------------- ESTRUCTURAS ----------------------------
 
@@ -66,17 +72,19 @@ extern int tam_max_segmento;
 
 void inicializar_cpu(char* config_path, char* id);
 void conectar_servidores();
-void* escuchar_kernel_memory(void* arg);
+// recibir_opcode_km: lee el próximo op_code de KM, procesando NUEVO_MEMORY_STICK inline.
+// Reemplaza al hilo escuchar_kernel_memory para evitar condición de carrera en fd_memoria.
+op_code recibir_opcode_km();
 void ciclo_de_instruccion(t_contexto* contexto);
 char* fetch(t_contexto* contexto);
 void* obtener_puntero_a_registro(t_contexto* contexto, char* nombre_registro);
-void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto, bool* modifico_pc);
+void execute_con_resultado(t_instruccion_code codigo, char** partes, t_contexto* contexto, bool* modifico_pc, bool* seg_fault);
 void checkInterrupt(t_contexto* contexto);
 void devolver_al_kernel(t_contexto* contexto, op_code motivo, char** partes);
 bool hay_interrupcion();
 t_instruccion_code string_to_enum(char* nombre);
 bool es_registro_8bit(char* reg);
-uint32_t traducir_direccion(uint32_t direccion_logica, uint32_t tamaño_operacion, t_contexto* contexto);
+uint32_t traducir_direccion(uint32_t direccion_logica, uint32_t tamaño_operacion, t_contexto* contexto, bool* seg_fault_out);
 void* hilo_escucha_interrupciones(void* arg);
 
 
