@@ -260,13 +260,16 @@ void* timerQuantum(void* arg) {
 
     return NULL;
 }
+ 
+
 
 void manejarDesalojo(int socketCliente) {
-//recibo pid y motivo
-uint32_t pid;
-uint8_t motivo;
-recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
-recv(socketCliente, &motivo, sizeof(uint8_t), MSG_WAITALL);
+    //recibo pid y motivo
+    uint32_t pid;
+    uint8_t motivo;
+    recv(socketCliente, &motivo, sizeof(uint8_t), MSG_WAITALL);
+    recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+    
 
     t_pcb* pcb = buscarPcb(pid);
 
@@ -304,6 +307,21 @@ t_pcb* buscarPcb(uint32_t pid) {
     return NULL;
 }
 
-void manejarSyscallIO(int socketCliente);
+void manejarSyscallIO(int socketCliente){
+    //recibo pid y motivo
+    uint32_t pid;
+    uint8_t tipoIO;
+    recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+    recv(socketCliente, &tipoIO, sizeof(uint8_t), MSG_WAITALL);
+
+    t_pcb* pcb = buscarPcb(pid);
+
+    switch(motivo){
+        case 
+    }
+    
+
+
+}
 
 void manejarSyscallMutex(int socketCliente);
