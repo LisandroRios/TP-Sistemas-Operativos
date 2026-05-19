@@ -1,17 +1,22 @@
 #include <utils/utils.h>
 #include <main.h>
 
+// --------- VARIABLES GLOBALES ------------
+
 t_scheduler* scheduler = NULL;
 t_queue* cpuLibres = NULL;
 char* scriptPathInicial = NULL;
 pthread_mutex_t mutexDispatcher = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutexModulosIO = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutexCpuId = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutexIOId = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t  condDispatcher = PTHREAD_COND_INITIALIZER;
 char* algoritmoActual;
 int rrQuantum;
-t_list* modulosIO = NULL;
+t_list* listaIO = NULL;
 t_list* listaPcbs = NULL;
+
+// --------- MAIN ------------ 
 
 int main(int argc, char* argv[]) {
     
@@ -71,6 +76,8 @@ int main(int argc, char* argv[]) {
     config_destroy(config);
     return 0;
 }
+
+// --------- FUNCIONES ------------ 
 
 /*
 void manejarInitProc(char* scriptPath, int priority) {
@@ -207,7 +214,11 @@ void* manejarConexionIO(int socketCliente) {
     moduloIO->cola    = queue_create();
     moduloIO->ocupado = false;
 
-    while(1){}
+    while(1){
+
+    //recibimos cuando un proceso termina su IO y lo mandamos a ready
+
+    }
 
 }
 
@@ -260,16 +271,13 @@ void* timerQuantum(void* arg) {
 
     return NULL;
 }
- 
-
 
 void manejarDesalojo(int socketCliente) {
-    //recibo pid y motivo
-    uint32_t pid;
-    uint8_t motivo;
-    recv(socketCliente, &motivo, sizeof(uint8_t), MSG_WAITALL);
-    recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
-    
+//recibo pid y motivo
+uint32_t pid;
+uint8_t motivo;
+recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+recv(socketCliente, &motivo, sizeof(uint8_t), MSG_WAITALL);
 
     t_pcb* pcb = buscarPcb(pid);
 
@@ -307,6 +315,18 @@ t_pcb* buscarPcb(uint32_t pid) {
     return NULL;
 }
 
+t_modulo_io* buscarModulo(t_op_code tipo) {
+    pthread_mutex_lock(&mutexModulosIO);
+    for(int i=0; i < list_size(listaIO); i++){
+        t_modulo_io* modulo = list_get(listaIO, i);
+        if(modulo->tipo == tipo){
+        pthread_mutex_unlock(&mutexModulosIO);
+        return modulo;}
+    }
+    pthread_mutex_unlock(&mutexModulosIO);
+    return NULL;
+}
+
 void manejarSyscallIO(int socketCliente){
     //recibo pid y motivo
     uint32_t pid;
@@ -316,12 +336,29 @@ void manejarSyscallIO(int socketCliente){
 
     t_pcb* pcb = buscarPcb(pid);
 
-    switch(motivo){
-        case 
+    switch(tipoIO){
+        case CPU_SCHED_SLEEP:
+            uint32_t tiempoSleep;
+            recv(socketCliente, &tiempoSleep, sizeof(uint32_t), MSG_WAITALL);
+            
+            pcb->estado = BLOCK;
+            log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
+            
+            t_modulo_io* modulo = buscarModulo(SCHED_IO_SLEEP);
+            //si esta ocupado el modulo, mandamos el proceso a la cola, sino le mandamos la operacion
+            if(modulo->ocupado) {
+                queue_push(modulo->cola, pcb);
+            } else {
+                modulo->ocupado = true;
+                t_op_code codigoOp = SCHED_IO_SLEEP;
+                send(modulo->socket, &codigoOp, sizeof(t_op_code), 0);
+                send(modulo->socket, &pid, sizeof(uint32_t), 0);
+                send(modulo->socket, &tiempoSleep, sizeof(uint32_t), 0);
+            }
+        break;
+        case CPU_SCHED_STDIN:
+        case CPU_SCHED_STDOUT:
     }
-    
-
-
 }
 
 void manejarSyscallMutex(int socketCliente);

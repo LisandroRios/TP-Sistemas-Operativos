@@ -11,6 +11,7 @@ extern t_queue* cpuLibres; // Cola de procesos listos para ejecutar en CPU
 extern pthread_mutex_t mutexDispatcher;
 extern pthread_mutex_t mutexCpuId;
 extern pthread_mutex_t mutexIOId;
+extern pthread_mutex_t mutexModulosIO;
 extern pthread_cond_t condDispatcher;
 extern pthread_t hiloDispatcher;
 extern t_list* listaPcbs;
@@ -64,6 +65,7 @@ typedef struct {
 
 t_pcb* crearPcb(int pid, char* scriptPath, int priority);
 t_pcb* buscarPcb(uint32_t pid);
+t_modulo_io* buscarModulo(t_op_code tipo);
 void admitirProceso(t_scheduler* scheduler, t_pcb* pcb);
 void inicializarScheduler();
 void manejarInitProc(char* scriptPath, int priority);
