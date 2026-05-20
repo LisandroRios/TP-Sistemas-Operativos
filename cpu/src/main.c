@@ -16,7 +16,12 @@ int main(int argc, char* argv[]) {
     inicializar_cpu(argv[1], argv[2]);
     log_info(logger_cpu, "CPU %s Iniciada correctamente", cpu_id); 
     conectar_servidores();
+
     tam_max_segmento = config_get_int_value(config_cpu, "TAM_MAX_SEGMENTO");
+    if (tam_max_segmento == 0) {
+        log_error(logger_cpu, "El tamaño máximo del segmento es 0. Terminando CPU.");
+        return 1;
+    }
 
     // TODO:
     // ── Nota sobre interrupciones ───────────────────────────────────────────

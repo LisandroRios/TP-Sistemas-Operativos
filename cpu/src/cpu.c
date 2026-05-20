@@ -1,5 +1,6 @@
 #include "cpu.h"
 #include "instrucciones.h"
+#include "mmu.h"
 #include <utils/utils.h>
 #include <commons/string.h>
 
@@ -107,55 +108,10 @@ op_code recibir_opcode_km() {
 }
 
 
-void* obtener_puntero_a_registro(t_contexto* contexto, char* nombre_registro){
-    if (strcmp(nombre_registro, "PC") == 0) return &(contexto -> registros.PC);
-    if (strcmp(nombre_registro, "AX") == 0) return &(contexto -> registros.AX);
-    if (strcmp(nombre_registro, "BX") == 0) return &(contexto -> registros.BX);
-    if (strcmp(nombre_registro, "CX") == 0) return &(contexto -> registros.CX);
-    if (strcmp(nombre_registro, "DX") == 0) return &(contexto -> registros.DX);
-    if (strcmp(nombre_registro, "EAX") == 0) return &(contexto -> registros.EAX);
-    if (strcmp(nombre_registro, "EBX") == 0) return &(contexto -> registros.EBX);
-    if (strcmp(nombre_registro, "ECX") == 0) return &(contexto -> registros.ECX);
-    if (strcmp(nombre_registro, "EDX") == 0) return &(contexto -> registros.EDX);
-    if (strcmp(nombre_registro, "SI") == 0) return &(contexto -> registros.SI);
-    if (strcmp(nombre_registro, "DI") == 0) return &(contexto -> registros.DI);
-    return NULL;
-}
-
-// -------------------------------------------------------------------------------
-// ----------------------------- PARSER DE INSTRUCCIONES -------------------------
-// -------------------------------------------------------------------------------
-
-t_instruccion_code string_to_enum(char* nombre) {
-    //instrucciones
-    if (strcmp(nombre, "NOOP") == 0) return NOOP;
-    if (strcmp(nombre, "SET") == 0) return SET;
-    if (strcmp(nombre, "MOV_IN") == 0) return MOV_IN;
-    if (strcmp(nombre, "MOV_OUT") == 0) return MOV_OUT;
-    if (strcmp(nombre, "SUM") == 0) return SUM;
-    if (strcmp(nombre, "SUB") == 0) return SUB;
-    if (strcmp(nombre, "JNZ") == 0) return JNZ;
-    if (strcmp(nombre, "COPY_MEM") == 0) return COPY_MEM;
-    //syscalls
-    if (strcmp(nombre, "MUTEX_CREATE") == 0) return MUTEX_CREATE;
-    if (strcmp(nombre, "MUTEX_LOCK") == 0) return MUTEX_LOCK;
-    if (strcmp(nombre, "MUTEX_UNLOCK") == 0) return MUTEX_UNLOCK;
-    if (strcmp(nombre, "MEM_ALLOC") == 0) return MEM_ALLOC;
-    if (strcmp(nombre, "MEM_FREE") == 0) return MEM_FREE;
-    if (strcmp(nombre, "SLEEP") == 0) return SLEEP;
-    if (strcmp(nombre, "STDOUT") == 0) return STDOUT;
-    if (strcmp(nombre, "STDIN") == 0) return STDIN;
-    if (strcmp(nombre, "INIT_PROC") == 0) return INIT_PROC;
-    if (strcmp(nombre, "EXIT") == 0) return EXIT;
-
-    return OP_ERROR;
-}
-
-
-
 // ------------------------------------------------------------------
 // ----------------------| CICLO DE INSTRUCCIÓN |--------------------
 // ------------------------------------------------------------------
+// TODO: me gustaría que mejorar (o meter de manera mas eficiente) el destroy y free. Se repiten demasiado
 void ciclo_de_instruccion(t_contexto* contexto) {
     bool proceso_activo = true;
 
@@ -181,12 +137,12 @@ void ciclo_de_instruccion(t_contexto* contexto) {
             break;
         }
 
-        // Log obligatorio del enunciado:
+        // TODO: Log obligatorio del enunciado - Está bien usado el string_from_format?
         // "## PID: <PID> - Ejecutando: <INSTRUCCION> - <PARAMETROS>"
         char params[256] = "";
         for (int i = 1; partes[i] != NULL; i++) {
             if (i > 1) strcat(params, " ");
-            strcat(params, partes[i]);
+            string_from_format(params, partes[i]);
         }
         log_info(logger_cpu, "## PID: %d - Ejecutando: %s - %s",
                  contexto->pid, partes[0], params);
@@ -194,7 +150,7 @@ void ciclo_de_instruccion(t_contexto* contexto) {
         // 3) EXECUTE
         bool modifico_pc = false;
         bool seg_fault = false;
-        execute_con_resultado(codigo, partes, contexto, &modifico_pc, &seg_fault);
+        execute(codigo, partes, contexto, &modifico_pc, &seg_fault);
 
         if (seg_fault) { //valido q no sea segfault
             proceso_activo = false;
@@ -233,7 +189,7 @@ void ciclo_de_instruccion(t_contexto* contexto) {
 }
 
 // excecute 
-void execute_con_resultado(t_instruccion_code codigo, char** partes, t_contexto* contexto,
+void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
                            bool* modifico_pc, bool* seg_fault) {
     *modifico_pc = false;
     *seg_fault   = false;
@@ -272,6 +228,7 @@ void execute_con_resultado(t_instruccion_code codigo, char** partes, t_contexto*
     }
 }
 
+// TODO: preguntar si el kernel recibe esto tal cual como lo paso acá (con las partes[i])
 // Devuelve el proceso al Kernel en caso de desalojo/interrupcion.
 void devolver_al_kernel(t_contexto* contexto, op_code motivo, char** partes) {
     // Guarda el contexto (registros) en Kernel Memory (CPU_GUARDAR_CONTEXTO)
@@ -334,6 +291,8 @@ char* fetch(t_contexto* contexto) {
     return instruccion;
 }
 
+
+// TODO: Está desactivado, Si el kernel usa sockets separados, nos sirve. Si no, no
 // Hilo que escucha el socket de dispatch para recibir interrupciones del Scheduler.
 // El Scheduler envía: SCHED_INTERRUPCION_CPU (op_code) + PID (uint32_t) al expirar el quantum.
 // NOTA: Como el Scheduler usa el mismo socket para dispatch e interrupciones, este hilo
@@ -370,16 +329,7 @@ void* hilo_escucha_interrupciones(void* arg) {
 }
 
 
-
-
 // ------------------- AUX --------------------
-
-bool es_registro_8bit(char* reg) {
-    return (strcmp(reg, "AX") == 0 || strcmp(reg, "BX") == 0 ||
-            strcmp(reg, "CX") == 0 || strcmp(reg, "DX") == 0);
-}
-
-
 bool hay_interrupcion() {
     bool resultado;
     pthread_mutex_lock(&mutex_interrupcion);

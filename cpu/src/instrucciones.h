@@ -3,6 +3,13 @@
 
 #include "cpu.h"
 
+// Parser
+t_instruccion_code string_to_enum(char* nombre)
+
+// Auxiliares
+bool es_registro_8bit(char* reg);
+void* obtener_puntero_a_registro(t_contexto* contexto, char* nombre_registro);
+
 // Instrucciones que resuelve la CPU directamente
 void ejecutar_noop(t_contexto* contexto);
 bool ejecutar_set(char* registro, char* valor, t_contexto* contexto);

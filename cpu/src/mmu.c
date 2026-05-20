@@ -28,7 +28,6 @@ uint32_t traducir_direccion(uint32_t direccion_logica, uint32_t tamaño_operacio
     t_segmento* segmento = buscar_segmento(contexto->tabla_segmentos, num_segmento);
 
     // Validaciones de SEGMENTATION FAULT
-    
     // si el segmento no existe
     if (segmento == NULL) {
         log_error(logger_cpu,

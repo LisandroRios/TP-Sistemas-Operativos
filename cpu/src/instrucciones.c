@@ -2,6 +2,59 @@
 #include "mmu.h"
 
 
+// -------------------------------------------------------------------------------
+// ----------------------------- PARSER DE INSTRUCCIONES -------------------------
+// -------------------------------------------------------------------------------
+
+t_instruccion_code string_to_enum(char* nombre) {
+    //instrucciones
+    if (strcmp(nombre, "NOOP") == 0) return NOOP;
+    if (strcmp(nombre, "SET") == 0) return SET;
+    if (strcmp(nombre, "MOV_IN") == 0) return MOV_IN;
+    if (strcmp(nombre, "MOV_OUT") == 0) return MOV_OUT;
+    if (strcmp(nombre, "SUM") == 0) return SUM;
+    if (strcmp(nombre, "SUB") == 0) return SUB;
+    if (strcmp(nombre, "JNZ") == 0) return JNZ;
+    if (strcmp(nombre, "COPY_MEM") == 0) return COPY_MEM;
+    //syscalls
+    if (strcmp(nombre, "MUTEX_CREATE") == 0) return MUTEX_CREATE;
+    if (strcmp(nombre, "MUTEX_LOCK") == 0) return MUTEX_LOCK;
+    if (strcmp(nombre, "MUTEX_UNLOCK") == 0) return MUTEX_UNLOCK;
+    if (strcmp(nombre, "MEM_ALLOC") == 0) return MEM_ALLOC;
+    if (strcmp(nombre, "MEM_FREE") == 0) return MEM_FREE;
+    if (strcmp(nombre, "SLEEP") == 0) return SLEEP;
+    if (strcmp(nombre, "STDOUT") == 0) return STDOUT;
+    if (strcmp(nombre, "STDIN") == 0) return STDIN;
+    if (strcmp(nombre, "INIT_PROC") == 0) return INIT_PROC;
+    if (strcmp(nombre, "EXIT") == 0) return EXIT;
+
+    return OP_ERROR;
+}
+
+// ------------------ Auxiliares --------------------
+
+bool es_registro_8bit(char* reg) {
+    return (strcmp(reg, "AX") == 0 || strcmp(reg, "BX") == 0 ||
+            strcmp(reg, "CX") == 0 || strcmp(reg, "DX") == 0);
+}
+
+void* obtener_puntero_a_registro(t_contexto* contexto, char* nombre_registro){
+    if (strcmp(nombre_registro, "PC") == 0) return &(contexto -> registros.PC);
+    if (strcmp(nombre_registro, "AX") == 0) return &(contexto -> registros.AX);
+    if (strcmp(nombre_registro, "BX") == 0) return &(contexto -> registros.BX);
+    if (strcmp(nombre_registro, "CX") == 0) return &(contexto -> registros.CX);
+    if (strcmp(nombre_registro, "DX") == 0) return &(contexto -> registros.DX);
+    if (strcmp(nombre_registro, "EAX") == 0) return &(contexto -> registros.EAX);
+    if (strcmp(nombre_registro, "EBX") == 0) return &(contexto -> registros.EBX);
+    if (strcmp(nombre_registro, "ECX") == 0) return &(contexto -> registros.ECX);
+    if (strcmp(nombre_registro, "EDX") == 0) return &(contexto -> registros.EDX);
+    if (strcmp(nombre_registro, "SI") == 0) return &(contexto -> registros.SI);
+    if (strcmp(nombre_registro, "DI") == 0) return &(contexto -> registros.DI);
+    return NULL;
+}
+
+
+
 // ─── NOOP ────────────────────────────────────────────────────────────────────
 // Consume el tiempo del ciclo de instrucción usando RETARDO_RESPUESTA del config.
 // El log "## PID: X - Ejecutando: NOOP" ya se emite en ciclo_de_instruccion().
