@@ -4,11 +4,6 @@
 #include <utils/utils.h>
 #include <commons/log.h>
 
-// log_warning puede no estar definido en todas las versiones de commons; lo definimos como fallback
-#ifndef log_warning
-#define log_warning(logger, ...) log_info(logger, "[WARN] " __VA_ARGS__)
-#endif
-
 //-------------------- ESTRUCTURAS ----------------------------
 
 typedef struct {

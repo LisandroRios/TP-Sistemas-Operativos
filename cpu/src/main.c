@@ -13,30 +13,21 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // ── Inicialización ──────────────────────────────────────────────────────
     inicializar_cpu(argv[1], argv[2]);
-    log_info(logger_cpu, "CPU %s Iniciada correctamente", cpu_id); //acá necesito mandar el handshake para q el kernel sepa que cpu es. de momento lo dejo asi.
-
-    // ── Conexiones ──────────────────────────────────────────────────────────
+    log_info(logger_cpu, "CPU %s Iniciada correctamente", cpu_id); 
     conectar_servidores();
     tam_max_segmento = config_get_int_value(config_cpu, "TAM_MAX_SEGMENTO");
 
-    // ── Nota sobre Memory Sticks ────────────────────────────────────────────
-    // KM puede notificarnos NUEVO_MEMORY_STICK en cualquier momento usando el mismo
-    // socket fd_memoria. Para evitar una condición de carrera con el ciclo de
-    // instrucciones, NO se usa un hilo separado: recibir_opcode_km() maneja
-    // NUEVO_MEMORY_STICK inline cada vez que lee del socket de KM.
-
+    // TODO:
     // ── Nota sobre interrupciones ───────────────────────────────────────────
     // El Scheduler usa el MISMO socket (fd_kernel_dispatch) para dispatch e interrupciones.
     // El check se hace al final de cada ciclo via hay_interrupcion() + mutex.
     // Si el grupo decide sockets separados, descomentar:
-    //   pthread_t thread_interrupt;
-    //   pthread_create(&thread_interrupt, NULL, hilo_escucha_interrupciones, &fd_kernel_interrupt);
-    //   pthread_detach(thread_interrupt);
+    /*pthread_t thread_interrupt;
+    pthread_create(&thread_interrupt, NULL, hilo_escucha_interrupciones, &fd_kernel_interrupt);
+    pthread_detach(thread_interrupt);*/
 
-
-    // ── Ciclo principal: esperar proceso del Scheduler y ejecutarlo ─────────
+    //recibo el proceso a ejecutar del scheduler.
     while (1) {
         log_info(logger_cpu, "CPU %s: esperando proceso del Kernel Scheduler...", cpu_id);
 
@@ -65,7 +56,7 @@ int main(int argc, char* argv[]) {
         recv(fd_kernel_dispatch, &pid, sizeof(uint32_t), MSG_WAITALL);
         log_info(logger_cpu, "CPU %s: proceso PID %d recibido del Scheduler.", cpu_id, (int)pid);
 
-        // 3) Pedir el contexto de ejecución a Kernel Memory (CPU_OBTENER_CONTEXTO)
+        // 3) Pido contexto de ejecución a KM
         t_contexto* contexto = malloc(sizeof(t_contexto));
         contexto->pid = (int)pid;
         contexto->tabla_segmentos = list_create(); // la tabla se llenará cuando KM la envíe
@@ -73,16 +64,16 @@ int main(int argc, char* argv[]) {
         enviar_operacion(fd_memoria, CPU_OBTENER_CONTEXTO);
         send(fd_memoria, &(contexto->pid), sizeof(int), 0);
 
-        op_code resp_km = recibir_opcode_km();  // maneja NUEVO_MEMORY_STICK inline
-        if (resp_km == MEM_RESPUESTA_CONTEXTO) {
+        op_code respuesta_km = recibir_opcode_km();
+        if (respuesta_km == MEM_RESPUESTA_CONTEXTO) {
             int size;
-            void* buf = recibir_buffer(&size, fd_memoria);
-            memcpy(&(contexto->registros), buf, sizeof(t_registros));
-            free(buf);
+            void* buffer = recibir_buffer(&size, fd_memoria);
+            memcpy(&(contexto->registros), buffer, sizeof(t_registros));
+            free(buffer);
             log_info(logger_cpu, "CPU %s: contexto del PID %d obtenido de Kernel Memory.", cpu_id, (int)pid);
         } else {
             log_error(logger_cpu, "CPU %s: error al obtener contexto del PID %d (resp KM: %d).",
-                      cpu_id, (int)pid, resp_km);
+                      cpu_id, (int)pid, respuesta_km);
             list_destroy(contexto->tabla_segmentos);
             free(contexto);
             continue;
@@ -91,7 +82,7 @@ int main(int argc, char* argv[]) {
         // 4) Ejecutar el ciclo de instrucción hasta que el proceso se desaloje o termine
         ciclo_de_instruccion(contexto);
 
-        // 5) Liberar recursos del contexto local
+        // 5) Liberar recursos del contexto
         list_destroy(contexto->tabla_segmentos);
         free(contexto);
 
