@@ -1,6 +1,16 @@
 #include <utils/utils.h>
 #include "kernel_memory.h"
 
+t_list* lista_cpus;
+t_list* lista_memory_sticks;
+t_list* lista_procesos;
+
+pthread_mutex_t mutex_cpus;
+pthread_mutex_t mutex_procesos;
+pthread_mutex_t mutex_memory_sticks;
+
+char* scripts_basepath;
+int instruction_delay;
 
 int main(int argc, char* argv[]) {
     
