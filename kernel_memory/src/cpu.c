@@ -1,19 +1,14 @@
 #include <utils/utils.h>
-#include <kernel_memory.h>
+#include "kernel_memory.h"
 #include <stdio.h>
+#include <unistd.h> 
 
-
-// ── atender_cpu ───────────────────────────────────────────────────────────────
-// Se llama desde handler_cliente cuando el handshake es HANDSHAKE_CPU.
-// Queda en un loop infinito atendiendo pedidos hasta que la CPU se desconecte.
 void atender_cpu(int socket) {
-    op_code operacion;
+    op_code operacion; // <-- Cambiado a op_code (el enum grande de utils.h)
 
     while (1) {
-        // Recibir el código de operación que manda la CPU
         int bytes = recv(socket, &operacion, sizeof(op_code), 0);
 
-        // Si recv devuelve 0 o negativo, la CPU se desconectó
         if (bytes <= 0) {
             log_info(logger, "## CPU desconectada");
             break;
@@ -22,141 +17,71 @@ void atender_cpu(int socket) {
         switch (operacion) {
 
         case CPU_FETCH_INSTRUCCION: {
-            // La CPU manda: PID (int) + PC (uint32_t)
-            // Nosotros devolvemos: la línea de instrucción como string
-            int pid;
+            uint32_t pid;
             uint32_t pc;
-            recv(socket, &pid, sizeof(int), 0);
-            recv(socket, &pc, sizeof(uint32_t), 0);
+            
+            recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
+            recv(socket, &pc, sizeof(uint32_t), MSG_WAITALL);
 
-            pthread_mutex_lock(&mutex_tabla_procesos);
-            t_contexto_proceso* ctx = buscar_proceso(pid);
-            pthread_mutex_unlock(&mutex_tabla_procesos);
+            t_proceso* proceso = buscar_proceso(pid);
 
-            if (ctx == NULL) {
-                log_error(logger, "## Fetch: PID %d no encontrado", pid);
-                enviar_operacion(socket, RESP_ERROR);
+            if (proceso == NULL || pc >= (uint32_t)proceso->total_instrucciones) {
+                log_error(logger, "## Fetch denegado: PID %d o PC %d fuera de rango", pid, pc);
+                op_code error_op = RESP_ERROR; 
+                send(socket, &error_op, sizeof(op_code), 0);
                 break;
             }
 
-            // Abrir el archivo de instrucciones y leer la línea número PC
-            FILE* archivo = fopen(ctx->path_instrucciones, "r");
-            if (archivo == NULL) {
-                log_error(logger, "## No se pudo abrir %s", ctx->path_instrucciones);
-                enviar_operacion(socket, RESP_ERROR);
-                break;
-            }
+            pthread_mutex_lock(&mutex_procesos);
+            char* instruccion = proceso->instrucciones[pc];
+            pthread_mutex_unlock(&mutex_procesos);
 
-            char linea[256];
-            uint32_t linea_actual = 0;
-            char* instruccion = NULL;
+            usleep(instruction_delay * 1000);
 
-            // Recorrer línea por línea hasta llegar a la número PC
-            while (fgets(linea, sizeof(linea), archivo)) {
-                if (linea_actual == pc) {
-                    // Sacar el '\n' del final si existe
-                    linea[strcspn(linea, "\n")] = '\0';
-                    instruccion = strdup(linea);
-                    break;
-                }
-                linea_actual++;
-            }
-            fclose(archivo);
+            log_info(logger, "## PID: %d - Obtener instrucción: %d - Instrucción: %s", pid, pc, instruccion);
 
-            // Log obligatorio del enunciado
-            log_info(logger, "## PID: %d - Solicitud de Instrucción - Program Counter: %d",
-                     pid, pc);
-
-            // Enviar respuesta
-            enviar_operacion(socket, MEM_RESPUESTA_INSTRUCCION);
-            if (instruccion != NULL) {
-                enviar_string(socket, instruccion);
-                free(instruccion);
-            } else {
-                // PC fuera del archivo = proceso terminó sus instrucciones
-                enviar_string(socket, "");
-            }
+            // Usamos op_code y send directamente para no chocar con enviar_operacion
+            op_code respuesta = MEM_RESPUESTA_INSTRUCCION; 
+            send(socket, &respuesta, sizeof(op_code), 0);
+            enviar_string(socket, instruccion); 
             break;
         }
 
-        case CPU_OBTENER_CONTEXTO: {
-            // La CPU manda: PID (int)
-            // Nosotros devolvemos: struct t_registros_cpu completo
-            int pid;
-            recv(socket, &pid, sizeof(int), 0);
+        case CPU_MEM_LEER: {
+            uint32_t pid;
+            recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
 
-            pthread_mutex_lock(&mutex_tabla_procesos);
-            t_contexto_proceso* ctx = buscar_proceso(pid);
-            pthread_mutex_unlock(&mutex_tabla_procesos);
+            int size_buffer;
+            void* payload_descarte = recibir_buffer(&size_buffer, socket);
+            free(payload_descarte);
 
-            if (ctx == NULL) {
-                log_error(logger, "## Contexto: PID %d no encontrado", pid);
-                enviar_operacion(socket, RESP_ERROR);
-                break;
-            }
+            log_info(logger, "## PID: %d - Operacion de lectura (mock OK)", pid);
 
-            log_info(logger, "## PID: %d - Obtener Contexto", pid);
-
-            enviar_operacion(socket, MEM_RESPUESTA_CONTEXTO);
-            // Enviamos el struct de registros de una sola vez como bloque de bytes
-            enviar_buffer(socket, &ctx->registros, sizeof(t_registros_cpu));
+            op_code respuesta = RESP_OK; 
+            send(socket, &respuesta, sizeof(op_code), 0);
             break;
         }
 
-        case CPU_GUARDAR_CONTEXTO: {
-            // La CPU manda: PID (int) + struct t_registros_cpu completo
-            // Nosotros guardamos los registros y respondemos OK
-            int pid;
-            recv(socket, &pid, sizeof(int), 0);
+        case CPU_MEM_ESCRIBIR: {
+            uint32_t pid;
+            recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
 
-            int size;
-            // recibir_buffer nos da el bloque de bytes y su tamaño
-            void* datos = recibir_buffer(&size, socket);
+            int size_buffer;
+            void* payload_descarte = recibir_buffer(&size_buffer, socket);
+            free(payload_descarte);
 
-            pthread_mutex_lock(&mutex_tabla_procesos);
-            t_contexto_proceso* ctx = buscar_proceso(pid);
+            log_info(logger, "## PID: %d - Operacion de escritura (mock OK)", pid);
 
-            if (ctx != NULL) {
-                // Copiamos los registros recibidos al contexto guardado
-                memcpy(&ctx->registros, datos, sizeof(t_registros_cpu));
-            }
-            pthread_mutex_unlock(&mutex_tabla_procesos);
-
-            free(datos);
-
-            log_info(logger, "## PID: %d - Guardar Contexto", pid);
-
-            enviar_operacion(socket, RESP_OK);
-            break;
-        }
-
-        case CPU_MEM_LEER:
-        case CPU_MEM_ESCRIBIR:
-        case CPU_MEM_ALLOC:
-        case CPU_MEM_FREE: {
-            // CK2: no implementamos memoria real todavía.
-            // Leemos lo que manda la CPU para no dejar el socket sucio,
-            // y respondemos OK.
-            int pid;
-            recv(socket, &pid, sizeof(int), 0);
-
-            // Leer y descartar el resto del payload
-            int size;
-            void* payload = recibir_buffer(&size, socket);
-            free(payload);
-
-            log_info(logger, "## PID: %d - Operacion de memoria (mock OK)", pid);
-
-            enviar_operacion(socket, RESP_OK);
+            op_code respuesta = RESP_OK;
+            send(socket, &respuesta, sizeof(op_code), 0);
             break;
         }
 
         default:
-            log_error(logger, "## CPU: operacion desconocida %d", operacion);
+            log_error(logger, "## CPU: Operación desconocida recibida: %d", operacion);
             break;
         }
     }
 
     close(socket);
 }
-

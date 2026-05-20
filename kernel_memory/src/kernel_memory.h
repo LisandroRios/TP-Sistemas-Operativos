@@ -21,7 +21,7 @@ extern int instruction_delay;//El tiempo en milisegundos que KM espera antes de 
 // Como es un proceso 
 typedef struct {
     uint32_t              pid;  //el id del proceso
-    char*            instrucciones; // archivo de pseudocódigo asociado
+    char**            instrucciones; // archivo de pseudocódigo asociado
     int      total_instrucciones;//cuantas instrucciones tiene el proceso en total
 } t_proceso;
 
@@ -39,6 +39,7 @@ void  notificar_nuevo_memory_stick(char* ip, char* puerto);
 // procesos.c
 t_proceso* crear_proceso(uint32_t pid, char* script_path);
 t_proceso* buscar_proceso(uint32_t pid);
+void finalizar_proceso(int pid);
 
 // cpu.c
 void atender_cpu(int socket);

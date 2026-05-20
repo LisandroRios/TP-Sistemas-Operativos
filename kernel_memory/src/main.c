@@ -1,6 +1,16 @@
 #include <utils/utils.h>
 #include "kernel_memory.h"
 
+t_list* lista_cpus;
+t_list* lista_memory_sticks;
+t_list* lista_procesos;
+
+pthread_mutex_t mutex_cpus;
+pthread_mutex_t mutex_procesos;
+pthread_mutex_t mutex_memory_sticks;
+
+char* scripts_basepath;
+int instruction_delay;
 
 int main(int argc, char* argv[]) {
     
@@ -100,8 +110,10 @@ void* handler_cliente(void* arg) {
             t_info_memory_stick* memoryStick  = malloc(sizeof(t_info_memory_stick));
             memoryStick ->ip = strdup(ip);
             memoryStick ->puerto = strdup(puerto);
+            pthread_mutex_lock(&mutex_memory_sticks);
             list_add(lista_memory_sticks, memoryStick );
-            notificar_nuevo_memory_stick(ip, puerto);
+            pthread_mutex_lock(&mutex_memory_sticks);
+            //notificar_nuevo_memory_stick(ip, puerto);
             free(ip);
             free(puerto);
             close(socket);
