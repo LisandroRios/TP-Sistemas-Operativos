@@ -42,8 +42,8 @@ static char** leer_instrucciones(char* path_completo, int* total) {
 }
 
 // ── crear_proceso ─────────────────────────────────────────────────────────────
-void crear_proceso(uint32_t pid, char* script_path) {
-
+t_proceso* crear_proceso(uint32_t pid, char* script_path) {
+// cambie void por t_proceso*
 
     // Armar el path completo: basepath + "/" + script_path
     char path_completo[512];
@@ -76,19 +76,50 @@ void crear_proceso(uint32_t pid, char* script_path) {
 // Recorre la lista buscando el proceso con ese PID.
 // Devuelve el puntero al contexto, o NULL si no existe.
 t_proceso* buscar_proceso(uint32_t pid) {
+    t_proceso* proceso_encontrado = NULL;
 
     pthread_mutex_lock(&mutex_procesos);
-
+    
     for(int i = 0; i < list_size(lista_procesos); i++) {
         t_proceso* proceso = list_get(lista_procesos, i);
         if(proceso->pid == pid) {
-            return proceso;
+            proceso_encontrado = proceso;
+            break; // Rompe el for, va directo al unlock
         }
     }
+    pthread_mutex_unlock(&mutex_procesos); // Se libera SIEMPRE
+
+    if (proceso_encontrado == NULL) {
+        log_error(logger, "PID: %d - Proceso no encontrado", pid);
+    }
+    return proceso_encontrado;
+}
+
+// ── finalizar_proceso ─────────────────────────────────────────────────────────
+void finalizar_proceso(int pid) {
+    pthread_mutex_lock(&mutex_procesos);
+
+    bool _mismo_pid(void* e) {
+        return ((t_proceso*)e)->pid == pid;
+    }
+
+    t_proceso* proceso = list_remove_by_condition(lista_procesos, _mismo_pid);
+    pthread_mutex_unlock(&mutex_procesos);
+
+    if (proceso == NULL) {
+        log_error(logger, "finalizar_proceso: PID %d no encontrado", pid);
+        return;
+    }
+
+    // Primero liberamos cada uno de los strings de las instrucciones
+    for (int i = 0; i < proceso->total_instrucciones; i++) {
+        free(proceso->instrucciones[i]);
+    }
+    // Luego liberamos el array de punteros y la estructura en sí
+    free(proceso->instrucciones);
+    free(proceso);
     
-    pthread_mutex_unlock(&mutex_procesos)
-    log_error(logger, "PID: %d - Proceso no encontrado", pid);
-    return NULL;
+    log_info(logger, "## PID: %d - Estructuras de proceso liberadas en memoria", pid);
 }
 
 /*   POR AHORA COMENTADO, EL CHECKPOINT NO PIDE QUE LO FINALICEMOS AUN
