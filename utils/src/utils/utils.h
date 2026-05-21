@@ -37,6 +37,7 @@ typedef enum {
     /* Scheduler <-> Kernel Memory */
     SCHED_CREAR_PROCESO,
     SCHED_FINALIZAR_PROCESO,
+    SCHED_MEM_LEER,
     MEM_NOTIFICAR_COMPACTACION,
     MEM_FIN_COMPACTACION,
     MEM_NUEVA_MEMORIA,

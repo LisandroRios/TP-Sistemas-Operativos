@@ -11,6 +11,7 @@ pthread_mutex_t mutexModulosIO = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutexCpuId = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutexIOId = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t  condDispatcher = PTHREAD_COND_INITIALIZER;
+int socketKernelMemory = -1;
 char* algoritmoActual;
 int rrQuantum;
 t_list* listaIO = NULL;
@@ -33,7 +34,7 @@ int main(int argc, char* argv[]) {
     logger = log_create("log.log", "ServidorScheduler", 1, log_level_from_string(nivelLog));
 
     // Conectar con Kernel Memory
-    int socketKernelMemory = crear_conexion(ipKernelMemory, puertoKernelMemory);
+    socketKernelMemory = crear_conexion(ipKernelMemory, puertoKernelMemory);
     if (socketKernelMemory < 0) {
         log_error(logger, "No se pudo conectar a Kernel Memory");
         return -1;
@@ -95,6 +96,7 @@ t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
     pcb->prioridad        = priority;
     pcb->blockedBy        = NULL;
     pcb->mutexHolding     = NULL;
+    pcb->dirLogica        = NULL;
 
     list_add(listaPcbs, pcb);
     
@@ -351,13 +353,65 @@ void manejarSyscallIO(int socketCliente){
             } else {
                 modulo->ocupado = true;
                 t_op_code codigoOp = SCHED_IO_SLEEP;
-                send(modulo->socket, &codigoOp, sizeof(t_op_code), 0);
-                send(modulo->socket, &pid, sizeof(uint32_t), 0);
-                send(modulo->socket, &tiempoSleep, sizeof(uint32_t), 0);
+                send(modulo->socket, &codigoOp,     sizeof(t_op_code),  0);
+                send(modulo->socket, &pid,          sizeof(uint32_t),   0);
+                send(modulo->socket, &tiempoSleep,  sizeof(uint32_t),   0);
             }
         break;
+
         case CPU_SCHED_STDIN:
+            uint32_t dirLogica;
+            uint32_t tamanio;
+            recv(socketCliente, &dirLogica, sizeof(uint32_t), MSG_WAITALL);
+            recv(socketCliente, &tamanio,   sizeof(uint32_t), MSG_WAITALL);
+
+            pcb->estado = BLOCK;
+            pcb->dirLogica = dirLogica;
+            log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
+
+            t_modulo_io* modulo = buscarModulo(SCHED_IO_STDIN);
+            if(modulo->ocupado) {
+                queue_push(modulo->cola, pcb);
+            } else {
+                modulo->ocupado = true;
+                t_op_code codigoOp = SCHED_IO_STDIN;
+                send(modulo->socket, &codigoOp,      sizeof(t_op_code), 0);
+                send(modulo->socket, &pid,           sizeof(uint32_t),  0);
+                send(modulo->socket, &tamanio,       sizeof(uint32_t),  0);
+            }
+        break;
+        
         case CPU_SCHED_STDOUT:
+            uint32_t dirLogica;
+            uint32_t tamanio;
+            recv(socketCliente, &dirLogica,     sizeof(uint32_t), MSG_WAITALL);
+            recv(socketCliente, &tamanio,       sizeof(uint32_t), MSG_WAITALL);
+
+            // enviamos datos a Kernel Memory
+            t_op_code codigoOp = SCHED_MEM_LEER;
+            send(socketKernelMemory, &codigoOp,     sizeof(t_op_code), 0);
+            send(socketKernelMemory, &pid,          sizeof(uint32_t),  0);
+            send(socketKernelMemory, &dirLogica,    sizeof(uint32_t),  0);
+            send(socketKernelMemory, &tamanio,      sizeof(uint32_t),  0);
+
+            // recibimos datos de Kernel Memory
+            int size;
+            void* datos = recibir_buffer(&size, socketKernelMemory);
+
+            // mandamos datos al modulo IO
+            t_modulo_io* modulo = buscarModulo(SCHED_IO_STDOUT);
+            if(modulo->ocupado) {
+                queue_push(modulo->cola, pcb);
+            }
+            else {
+                modulo->ocupado = true;
+                t_op_code codigoOp = SCHED_IO_STDOUT;
+                send(modulo->socket, &codigoOp,    sizeof(t_op_code),   0);
+                send(modulo->socket, &pid,         sizeof(uint32_t),    0);
+                enviar_buffer(modulo->socket, datos, size);
+            }
+            free(datos);
+        break;
     }
 }
 

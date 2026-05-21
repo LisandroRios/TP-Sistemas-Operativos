@@ -15,6 +15,7 @@ extern pthread_mutex_t mutexModulosIO;
 extern pthread_cond_t condDispatcher;
 extern pthread_t hiloDispatcher;
 extern t_list* listaPcbs;
+extern int socketKernelMemory;
 
 typedef enum{
     NEW, READY,EXEC, BLOCK, SUSPBLOCK, SUSPREADY, EXIT 
@@ -27,6 +28,7 @@ typedef struct {
     int prioridad;
     char* blockedBy; // porque esta bloqueado "SLEEP", "STDIN", "STDOUT", nombre del mutex "MUTEX_1", NULL si no está bloqueado
     char* mutexHolding; // mutex que tiene tomado, NULL si no tiene ninguno
+    uint32_t dirLogica; //direccion para kernelMemory
 } t_pcb;
 
 typedef struct {
