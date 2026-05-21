@@ -216,10 +216,10 @@ void* manejarConexionIO(int socketCliente) {
     moduloIO->cola    = queue_create();
     moduloIO->ocupado = false;
 
-    while(1){
-
     //recibimos cuando un proceso termina su IO y lo mandamos a ready
-
+    t_op_code codigoFinIo = IO_FIN_OPERACION;
+    while(recv(socketCliente, &codigoFinIo, sizeof(t_op_code), MSG_WAITALL)){
+        manejarFinIO(socketCliente);
     }
 
 }
@@ -344,12 +344,16 @@ void manejarSyscallIO(int socketCliente){
             recv(socketCliente, &tiempoSleep, sizeof(uint32_t), MSG_WAITALL);
             
             pcb->estado = BLOCK;
+            pcb->blockedBy = "SLEEP";
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
             
             t_modulo_io* modulo = buscarModulo(SCHED_IO_SLEEP);
             //si esta ocupado el modulo, mandamos el proceso a la cola, sino le mandamos la operacion
             if(modulo->ocupado) {
-                queue_push(modulo->cola, pcb);
+                t_pedido_io* pedido = malloc(sizeof(t_pedido_io));
+                pedido->pcb         = pcb;
+                pedido->tiempo      = tiempoSleep;
+                queue_push(modulo->cola, pedido);
             } else {
                 modulo->ocupado = true;
                 t_op_code codigoOp = SCHED_IO_SLEEP;
@@ -367,11 +371,15 @@ void manejarSyscallIO(int socketCliente){
 
             pcb->estado = BLOCK;
             pcb->dirLogica = dirLogica;
+            pcb->blockedBy = "STDIN";
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
 
             t_modulo_io* modulo = buscarModulo(SCHED_IO_STDIN);
             if(modulo->ocupado) {
-                queue_push(modulo->cola, pcb);
+                t_pedido_io* pedido  = malloc(sizeof(t_pedido_io));
+                pedido->pcb          = pcb;
+                pedido->tamanio      = tamanio;
+                queue_push(modulo->cola, pedido);
             } else {
                 modulo->ocupado = true;
                 t_op_code codigoOp = SCHED_IO_STDIN;
@@ -387,6 +395,10 @@ void manejarSyscallIO(int socketCliente){
             recv(socketCliente, &dirLogica,     sizeof(uint32_t), MSG_WAITALL);
             recv(socketCliente, &tamanio,       sizeof(uint32_t), MSG_WAITALL);
 
+            pcb->estado = BLOCK;
+            pcb->blockedBy = "STDOUT";
+            log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
+
             // enviamos datos a Kernel Memory
             t_op_code codigoOp = SCHED_MEM_LEER;
             send(socketKernelMemory, &codigoOp,     sizeof(t_op_code), 0);
@@ -401,7 +413,10 @@ void manejarSyscallIO(int socketCliente){
             // mandamos datos al modulo IO
             t_modulo_io* modulo = buscarModulo(SCHED_IO_STDOUT);
             if(modulo->ocupado) {
-                queue_push(modulo->cola, pcb);
+                t_pedido_io* pedido = malloc(sizeof(t_pedido_io));
+                pedido->pcb         = pcb;
+                pedido->tamanio     = tamanio;
+                queue_push(modulo->cola, pedido);
             }
             else {
                 modulo->ocupado = true;
@@ -416,3 +431,64 @@ void manejarSyscallIO(int socketCliente){
 }
 
 void manejarSyscallMutex(int socketCliente);
+
+void manejarFinIO(int socketIO){
+
+    uint32_t pid;
+    recv(socketIO, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+    t_pcb* pcb = buscarPcb(pid);
+
+    //si el proceso estaba blockeado por STDIN, le debe mandar el buffer a kernelMemory
+    //si era SLEEP o STDOUT solo tiene que ponerlos en ready nuevamente
+    if(strcmp(pcb->blockedBy, "STDIN") == 0) {
+        int tamanio;
+        void* bytes = recibir_buffer(&tamanio, socketIO);
+
+        t_op_code codigoOp = CPU_MEM_ESCRIBIR;
+        send(socketKernelMemory, &codigoOp, sizeof(t_op_code), 0);
+        send(socketKernelMemory, &pid, sizeof(uint32_t), 0);
+        send(socketKernelMemory, &pcb->dirLogica, sizeof(uint32_t), 0);
+        enviar_buffer(socketKernelMemory, bytes, tamanio);
+        free(bytes);
+    } 
+
+    //Pasamos proceso a ready
+    pcb->estado = READY;
+    pcb->blockedBy = NULL;
+    log_info(logger, "## (%d) finalizó IO y pasa a READY / SUSP. READY", pid);
+
+    pthread_mutex_lock(&mutexDispatcher);
+    queue_push(scheduler->readyQueue, pcb);
+    pthread_cond_signal(&condDispatcher);
+    pthread_mutex_unlock(&mutexDispatcher);
+
+    //vemos si algun otro proceso esta esperando ese IO
+    t_modulo_io* modulo = buscarModulo(socketIO);
+    
+    if(!queue_is_empty(modulo->cola)) {
+        t_pedido_io* siguiente  = queue_pop(modulo->cola);
+        t_pcb* pcbSiguiente     = siguiente->pcb;
+
+        switch(modulo->tipo) {
+            case SCHED_IO_SLEEP:
+                enviar_operacion(modulo->socket, SCHED_IO_SLEEP);
+                send(modulo->socket, &pcbSiguiente->pid, sizeof(uint32_t), 0);
+                send(modulo->socket, &siguiente->tiempo, sizeof(uint32_t), 0);
+                break;
+            case SCHED_IO_STDIN:
+                enviar_operacion(modulo->socket, SCHED_IO_STDIN);
+                send(modulo->socket, &pcbSiguiente->pid, sizeof(uint32_t), 0);
+                send(modulo->socket, &siguiente->tamanio, sizeof(uint32_t), 0);
+                break;
+            case SCHED_IO_STDOUT:
+                // TODO
+                break;
+        }
+        free(siguiente);
+    }
+    else {
+        modulo->ocupado = false;
+    }
+
+}

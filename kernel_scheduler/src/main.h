@@ -51,6 +51,12 @@ typedef struct {
 } t_modulo_io;
 
 typedef struct {
+    t_pcb*   pcb;
+    uint32_t tamanio;  // para STDIN/STDOUT
+    uint32_t tiempo;   // para SLEEP
+} t_pedido_io;
+
+typedef struct {
     uint32_t pid;
     int socketCpu;
 } t_args_timer;
