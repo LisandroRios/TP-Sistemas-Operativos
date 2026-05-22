@@ -71,7 +71,7 @@ int main(int argc, char* argv[]) {
     pthread_detach(hiloDispatcher);
 
     pthread_t hiloServidor;
-    pthread_create(&hiloServidor, NULL, atenderConexiones, args);
+    pthread_create(&hiloServidor, NULL, atender_conexiones, args);
     pthread_join(hiloServidor, NULL); // queda bloqueado esperando
 
     config_destroy(config);
