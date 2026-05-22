@@ -7,12 +7,14 @@
 #define PRIORIDAD_MAXIMA 0
 
 extern t_queue* cpuLibres; // Cola de procesos listos para ejecutar en CPU
-
 extern pthread_mutex_t mutexDispatcher;
 extern pthread_mutex_t mutexCpuId;
 extern pthread_mutex_t mutexIOId;
+extern pthread_mutex_t mutexModulosIO;
 extern pthread_cond_t condDispatcher;
 extern pthread_t hiloDispatcher;
+extern t_list* listaPcbs;
+extern int socketKernelMemory;
 
 typedef enum{
     NEW, READY,EXEC, BLOCK, SUSPBLOCK, SUSPREADY, EXIT 
@@ -25,13 +27,14 @@ typedef struct {
     int prioridad;
     char* blockedBy; // porque esta bloqueado "SLEEP", "STDIN", "STDOUT", nombre del mutex "MUTEX_1", NULL si no está bloqueado
     char* mutexHolding; // mutex que tiene tomado, NULL si no tiene ninguno
+    uint32_t dirLogica; //direccion para kernelMemory
 } t_pcb;
 
 typedef struct {
     t_queue* newQueue;
     t_queue* readyQueue;   // FIFO o RR en CP2
     t_queue* blockQueue;   // esperando IO
-//  t_list*  mutexList;    // lista de t_mutex*
+    t_list*  listaMutex;    // lista de t_mutex*
     t_list*  modulosIO;    // modulosIO conectados
     int      nextPid;      // contador para asignar PIDs
 } t_scheduler;
@@ -47,29 +50,44 @@ typedef struct {
 } t_modulo_io;
 
 typedef struct {
+    t_pcb*   pcb;
+    uint32_t tamanio;  // para STDIN/STDOUT
+    uint32_t tiempo;   // para SLEEP
+} t_pedido_io;
+
+typedef struct {
     uint32_t pid;
     int socketCpu;
 } t_args_timer;
 
-
-/*
 typedef struct {
-    char*    name;
-    uint32_t ownerPID;     // PID que lo tiene tomado, -1 si libre
-    t_queue* waitingQueue; // procesos esperando este mutex
+    char*    nombre;
+    uint32_t ownerPid;   // PID que lo tiene tomado, -1 si libre
+    t_queue* colaEspera; // procesos esperando este mutex
 } t_mutex;
-*/
 
 
 t_pcb* crearPcb(int pid, char* scriptPath, int priority);
+t_pcb* buscarPcb(uint32_t pid);
+
+t_modulo_io* buscarModulo(t_op_code tipo);
 void admitirProceso(t_scheduler* scheduler, t_pcb* pcb);
 void inicializarScheduler();
-void manejarInitProc(char* scriptPath, int priority);
+void manejarInitProc(int sockerCliente);
 void* manejarCliente(void* arg);
 void* timerQuantum(void* arg);
 void* manejarConexionCpu(int socketCliente);
 void* manejarConexionIO(int socketCliente);
 void* dispatcher(void* arg);
 void encolarCpu(int socketCliente);
+void manejarDesalojo(int socketCliente);
+void manejarSyscallIO(int socketCliente);
+void manejarSyscallMutex(int socketCliente);
+void manejarFinIO(int socketIO);
+t_modulo_io* buscarModuloPorSocket(int socketIO);
+void crearMutex(char* nombre);
+void lockMutex(t_pcb* pcb, char* nombre);
+void unlockMutex(t_pcb* pcb, char* nombre);
+t_mutex* buscarMutex(char* nombre);
 
 #endif

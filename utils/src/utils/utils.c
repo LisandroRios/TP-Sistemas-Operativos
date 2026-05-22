@@ -1,12 +1,8 @@
 #include <utils/utils.h>
 
-/*void saludar(char* quien) {
-    printf("Hola desde %s!!\n", quien);
-}*/
-
 t_log* logger;
 
-void* atender_conexiones(void* arg) {
+void* atenderConexiones(void* arg) {
     //el pthread create solamente recibe void y devuelve void por eso lo reconvertis en int y lo desreferencias
     t_args_servidor* args = (t_args_servidor*)arg;
     
@@ -196,8 +192,7 @@ int iniciar_servidor(char* puerto) {
     return socket_servidor;
 }
 
-int esperar_cliente(int socket_servidor)
-{
+int esperar_cliente(int socket_servidor){
     int socket_cliente = accept(socket_servidor, NULL, NULL);
     if (socket_cliente < 0) {
         log_error(logger, "Error en accept");
@@ -207,8 +202,7 @@ int esperar_cliente(int socket_servidor)
     return socket_cliente;
 }
 
-int recibir_operacion(int socket_cliente)
-{
+int recibir_operacion(int socket_cliente){
 	int cod_op;
 	if(recv(socket_cliente, &cod_op, sizeof(int), MSG_WAITALL) > 0)//de que conexion recibir, donde guardarlo, los bytes que espero recibir, esperar hasta tener esa cantidad de bytes
 		return cod_op;
@@ -233,8 +227,7 @@ char* recibir_string(int socket) {
     return string;
 }
 
-void* recibir_buffer(int* size, int socket_cliente)
-{
+void* recibir_buffer(int* size, int socket_cliente){
 	void * buffer;
 
 	recv(socket_cliente, size, sizeof(int), MSG_WAITALL);
@@ -244,42 +237,61 @@ void* recibir_buffer(int* size, int socket_cliente)
 	return buffer;
 }
 
+
+
 void enviar_buffer(int socket, void* buffer, int tamanio) {
     send(socket, &tamanio, sizeof(int), 0);
     send(socket, buffer, tamanio, 0);
 }
 
+
+
 void enviar_operacion(int socket, t_op_code codigo) {
     send(socket, &codigo, sizeof(t_op_code), 0);
 }
 
-/*
-void recibir_mensaje(int socket_cliente)
-{
-	int size;
-	char* buffer = recibir_buffer(&size, socket_cliente);
-	log_info(logger, "Me llego el mensaje %s", buffer);
-	free(buffer);
+
+
+int realizarHandshake(int socket, t_op_code codigo, t_log* logger) {
+    // Enviamos el código de operación como un uint32_t
+    uint32_t op = (uint32_t)codigo;
+    if (send(socket, &op, sizeof(uint32_t), 0) != sizeof(uint32_t)) {
+        log_error(logger, "## Error al enviar handshake (op=%d)", codigo);
+        return -1;
+    }
+
+    // Esperamos HANDSHAKE_OK
+    uint32_t respuesta;
+    if (recv(socket, &respuesta, sizeof(uint32_t), MSG_WAITALL) != sizeof(uint32_t)) {
+        log_error(logger, "## Error al recibir respuesta de handshake");
+        return -1;
+    }
+
+    if ((t_op_code)respuesta != HANDSHAKE_OK) {
+        log_error(logger, "## Handshake rechazado (respuesta=%d)", respuesta);
+        return -1;
+    }
+
+    log_info(logger, "## Handshake exitoso (op=%d)", codigo);
+    return 0;
 }
 
-t_list* recibir_paquete(int socket_cliente)
-{
-	int size;
-	int desplazamiento = 0;
-	void * buffer;
-	t_list* valores = list_create();
-	int tamanio;
 
-	buffer = recibir_buffer(&size, socket_cliente);
-	while(desplazamiento < size)
-	{
-		memcpy(&tamanio, buffer + desplazamiento, sizeof(int));
-		desplazamiento+=sizeof(int);
-		char* valor = malloc(tamanio);
-		memcpy(valor, buffer+desplazamiento, tamanio);
-		desplazamiento+=tamanio;
-		list_add(valores, valor);
-	}
-	free(buffer);
-	return valores;
-}*/
+
+
+int recibirHandshake(int socket, t_log* logger) {
+    uint32_t op;
+    if (recv(socket, &op, sizeof(uint32_t), MSG_WAITALL) != sizeof(uint32_t)) {
+        log_error(logger, "## Error al recibir handshake");
+        return -1;
+    }
+
+    uint32_t respuesta = (uint32_t)HANDSHAKE_OK;
+    if (send(socket, &respuesta, sizeof(uint32_t), 0) != sizeof(uint32_t)) {
+        log_error(logger, "## Error al enviar HANDSHAKE_OK");
+        return -1;
+    }
+
+    log_info(logger, "## Handshake recibido (op=%d)", op);
+    return (int)op;
+}
