@@ -53,24 +53,21 @@ void* obtener_puntero_a_registro(t_contexto* contexto, char* nombre_registro){
     return NULL;
 }
 
+// -------------------------------------------------------------------------------
+// ---------------------------- EJECUCIÓN DE INSTRUCCIONES -----------------------
+// -------------------------------------------------------------------------------
 
-
-// ─── NOOP ────────────────────────────────────────────────────────────────────
-// Consume el tiempo del ciclo de instrucción usando RETARDO_RESPUESTA del config.
-// El log "## PID: X - Ejecutando: NOOP" ya se emite en ciclo_de_instruccion().
+// NOOP
 void ejecutar_noop(t_contexto* contexto) {
     (void)contexto; // contexto se usa solo para el log, que ya está en ciclo_de_instruccion
     int retardo = config_get_int_value(config_cpu, "RETARDO_RESPUESTA");
     //este tiempo de retardo es lo que hace esperar esta funcion (solo hace eso), y hay que configurarlo en el .config
     usleep(retardo * 1000);
-
     log_info(logger_cpu, "PID: %d - Ejecutando: NOOP", contexto->pid);
 }
 
 
-// ─── SET ─────────────────────────────────────────────────────────────────────
-// Asigna al registro el valor indicado.
-// Retorna true si se modificó el PC (para que ciclo_de_instruccion no lo incremente).
+// SET
 bool ejecutar_set(char* registro, char* valor_string, t_contexto* contexto) {
     void* ptr = obtener_puntero_a_registro(contexto, registro);
     uint32_t valor = (uint32_t)atoi(valor_string);
@@ -82,13 +79,12 @@ bool ejecutar_set(char* registro, char* valor_string, t_contexto* contexto) {
     }
 
     log_info(logger_cpu, "PID: %d - Ejecutando: SET - %s %s", contexto->pid, registro, valor_string);
-
     // si se modificó el PC, retorna true para que el ciclo no lo incremente
     return (strcmp(registro, "PC") == 0);
 }
 
 
-// ─── SUM ─────────────────────────────────────────────────────────────────────
+// SUM
 void ejecutar_sum(char* reg_destino, char* reg_origen, t_contexto* contexto) {
     void* ptr_dest = obtener_puntero_a_registro(contexto, reg_destino);
     void* ptr_orig = obtener_puntero_a_registro(contexto, reg_origen);
@@ -104,7 +100,7 @@ void ejecutar_sum(char* reg_destino, char* reg_origen, t_contexto* contexto) {
 }
 
 
-// ─── SUB ─────────────────────────────────────────────────────────────────────
+// SUB
 void ejecutar_sub(char* reg_destino, char* reg_origen, t_contexto* contexto) {
     void* ptr_dest = obtener_puntero_a_registro(contexto, reg_destino);
     void* ptr_orig = obtener_puntero_a_registro(contexto, reg_origen);
@@ -119,20 +115,19 @@ void ejecutar_sub(char* reg_destino, char* reg_origen, t_contexto* contexto) {
 }
 
 
-// ─── JNZ ─────────────────────────────────────────────────────────────────────
-// Si el valor del registro es distinto de 0, actualiza el PC.
-// Retorna true si saltó (para omitir el PC++ del ciclo).
+// JNZ
 bool ejecutar_jnz(char* registro, char* nueva_instruccion, t_contexto* contexto) {
     void* ptr = obtener_puntero_a_registro(contexto, registro);
+    
     uint32_t valor = es_registro_8bit(registro) ?
                      (uint32_t)*((uint8_t*)ptr) :
                      *((uint32_t*)ptr);
 
     if (valor != 0) {
         contexto->registros.PC = (uint32_t)atoi(nueva_instruccion);
-        return true; // indica que el PC fue modificado → no incrementar
+        return true; // indica que el PC fue modificado -> no incrementa
     }
-    return false;
+    return false; // si incrementa
 }
 
 
@@ -154,8 +149,10 @@ static int obtener_fd_memory_stick(uint32_t direccion_fisica) {
     return fd;
 }
 
+// ------------------- INSTRUCCIONES DE MEMORIA --------------------
+// TODO: las instrucciones de memoria podrían compartir código común, pero por ahora las dejo separadas para mayor claridad y porque el enunciado las pide explícitas. Si sobra tiempo, se puede refactorizar para evitar repetición.
 
-// ─── MOV_IN ──────────────────────────────────────────────────────────────────
+// MOV_IN
 // Lee el valor en la dirección lógica apuntada por SI y lo almacena en el registro.
 // Retorna true si hubo SEG_FAULT (devolver_al_kernel ya fue llamado).
 bool ejecutar_mov_in(char* registro, t_contexto* contexto) {
@@ -163,7 +160,7 @@ bool ejecutar_mov_in(char* registro, t_contexto* contexto) {
 
     bool sf = false;
     uint32_t df = traducir_direccion(contexto->registros.SI, tamaño_dato, contexto, &sf);
-    if (sf) return true; // SEG_FAULT ya reportado
+    if (sf) return true; // ya había SEG_FAULT 
 
     int fd_ms = obtener_fd_memory_stick(df);
     if (fd_ms < 0) {
@@ -181,7 +178,7 @@ bool ejecutar_mov_in(char* registro, t_contexto* contexto) {
     uint32_t valor = 0;
     recv(fd_ms, &valor, tamaño_dato, MSG_WAITALL);
 
-    // Log obligatorio del enunciado: "PID: <PID> - Acción: LEER - Dirección Física: <DF> - Valor: <VALOR>"
+    // Log obligatorio 
     log_info(logger_cpu, "PID: %d - Acción: LEER - Dirección Física: %d - Valor: %d",
              contexto->pid, df, valor);
 
@@ -196,7 +193,7 @@ bool ejecutar_mov_in(char* registro, t_contexto* contexto) {
 }
 
 
-// ─── MOV_OUT ─────────────────────────────────────────────────────────────────
+// MOV_OUT
 // Escribe el valor del registro en la dirección lógica apuntada por DI.
 // Retorna true si hubo SEG_FAULT.
 bool ejecutar_mov_out(char* registro, t_contexto* contexto) {
@@ -204,7 +201,7 @@ bool ejecutar_mov_out(char* registro, t_contexto* contexto) {
 
     bool sf = false;
     uint32_t df = traducir_direccion(contexto->registros.DI, tamaño_dato, contexto, &sf);
-    if (sf) return true;
+    if (sf) return true; // ya había SEG_FAULT 
 
     int fd_ms = obtener_fd_memory_stick(df);
     if (fd_ms < 0) {
@@ -225,7 +222,7 @@ bool ejecutar_mov_out(char* registro, t_contexto* contexto) {
     send(fd_ms, &tamaño_dato, sizeof(uint32_t), 0);
     send(fd_ms, &valor, tamaño_dato, 0);
 
-    // Log obligatorio del enunciado
+    // Log obligatorio
     log_info(logger_cpu, "PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %d",
              contexto->pid, df, valor);
 
@@ -233,7 +230,7 @@ bool ejecutar_mov_out(char* registro, t_contexto* contexto) {
 }
 
 
-// ─── COPY_MEM ─────────────────────────────────────────────────────────────────
+// COPY_MEM
 // Copia tamaño bytes desde SI (origen) hacia DI (destino).
 // El parámetro reg_tamaño es el NOMBRE del registro que contiene la cantidad de bytes.
 // Retorna true si hubo SEG_FAULT en alguna de las dos traducciones.
@@ -288,15 +285,11 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
     return false;
 }
 
-
-// ─── SYSCALLS ─────────────────────────────────────────────────────────────────
-// Las syscalls no pueden resolverse en la CPU: desaloja el proceso,
-// incrementa el PC (para que al reanudarse continúe con la siguiente instrucción)
-// y notifica al Kernel Scheduler con el motivo y los parámetros de la syscall.
+// Syscalls
 void gestionar_syscalls(t_contexto* contexto, op_code motivo, char** partes) {
-    // Incrementar PC antes de devolver el contexto, así el Kernel sabe de dónde reanudar
+    // no se resuelven en CPU.
+    // incrementar PC antes de devolver el contexto, así el Kernel sabe de dónde reanudar
     contexto->registros.PC++;
-
     log_info(logger_cpu, "PID: %d - Salida por Syscall: %s", contexto->pid, partes[0]);
     devolver_al_kernel(contexto, motivo, partes);
 }

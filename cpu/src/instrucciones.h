@@ -4,7 +4,7 @@
 #include "cpu.h"
 
 // Parser
-t_instruccion_code string_to_enum(char* nombre)
+t_instruccion_code string_to_enum(char* nombre);
 
 // Auxiliares
 bool es_registro_8bit(char* reg);
