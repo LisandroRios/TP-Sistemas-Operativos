@@ -112,7 +112,7 @@ void* handler_cliente(void* arg) {
             memoryStick ->puerto = strdup(puerto);
             pthread_mutex_lock(&mutex_memory_sticks);
             list_add(lista_memory_sticks, memoryStick );
-            pthread_mutex_lock(&mutex_memory_sticks);
+            pthread_mutex_unlock(&mutex_memory_sticks);
             //notificar_nuevo_memory_stick(ip, puerto);
             free(ip);
             free(puerto);
