@@ -96,7 +96,7 @@ t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
     pcb->prioridad        = priority;
     pcb->blockedBy        = NULL;
     pcb->mutexHolding     = NULL;
-    pcb->dirLogica        = NULL;
+    pcb->dirLogica        = 0;
 
     list_add(listaPcbs, pcb);
     
@@ -123,8 +123,10 @@ void inicializarScheduler() {
 //  scheduler->mutexList   = list_create();
     scheduler->nextPid     = 0;
     cpuLibres = queue_create();
-    scheduler->modulosIO = list_create();
+//  scheduler->modulosIO = list_create(); No la usamos nunca, a tener en cuenta 
     listaPcbs = list_create();
+
+    listaIO = list_create();
 }
 
 void* manejarCliente(void* arg) {
@@ -216,11 +218,18 @@ void* manejarConexionIO(int socketCliente) {
     moduloIO->cola    = queue_create();
     moduloIO->ocupado = false;
 
+    pthread_mutex_lock(&mutexModulosIO); // Lo agregamos que sino falla todo 
+    list_add(listaIO, moduloIO);
+    pthread_mutex_unlock(&mutexModulosIO);
+
+
     //recibimos cuando un proceso termina su IO y lo mandamos a ready
     t_op_code codigoFinIo = IO_FIN_OPERACION;
     while(recv(socketCliente, &codigoFinIo, sizeof(t_op_code), MSG_WAITALL)){
         manejarFinIO(socketCliente);
     }
+
+    return 0;
 
 }
 
@@ -339,7 +348,7 @@ void manejarSyscallIO(int socketCliente){
     t_pcb* pcb = buscarPcb(pid);
 
     switch(tipoIO){
-        case CPU_SCHED_SLEEP:
+        case CPU_SCHED_SLEEP:{
             uint32_t tiempoSleep;
             recv(socketCliente, &tiempoSleep, sizeof(uint32_t), MSG_WAITALL);
             
@@ -361,9 +370,11 @@ void manejarSyscallIO(int socketCliente){
                 send(modulo->socket, &pid,          sizeof(uint32_t),   0);
                 send(modulo->socket, &tiempoSleep,  sizeof(uint32_t),   0);
             }
-        break;
+            
+            break;
+        }
 
-        case CPU_SCHED_STDIN:
+        case CPU_SCHED_STDIN:{
             uint32_t dirLogica;
             uint32_t tamanio;
             recv(socketCliente, &dirLogica, sizeof(uint32_t), MSG_WAITALL);
@@ -374,22 +385,22 @@ void manejarSyscallIO(int socketCliente){
             pcb->blockedBy = "STDIN";
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
 
-            t_modulo_io* modulo = buscarModulo(SCHED_IO_STDIN);
-            if(modulo->ocupado) {
+            t_modulo_io* moduloSTDIN = buscarModulo(SCHED_IO_STDIN);
+            if(moduloSTDIN->ocupado) {
                 t_pedido_io* pedido  = malloc(sizeof(t_pedido_io));
                 pedido->pcb          = pcb;
                 pedido->tamanio      = tamanio;
-                queue_push(modulo->cola, pedido);
+                queue_push(moduloSTDIN->cola, pedido);
             } else {
-                modulo->ocupado = true;
+                moduloSTDIN->ocupado = true;
                 t_op_code codigoOp = SCHED_IO_STDIN;
-                send(modulo->socket, &codigoOp,      sizeof(t_op_code), 0);
-                send(modulo->socket, &pid,           sizeof(uint32_t),  0);
-                send(modulo->socket, &tamanio,       sizeof(uint32_t),  0);
+                send(moduloSTDIN->socket, &codigoOp,      sizeof(t_op_code), 0);
+                send(moduloSTDIN->socket, &pid,           sizeof(uint32_t),  0);
+                send(moduloSTDIN->socket, &tamanio,       sizeof(uint32_t),  0);
             }
-        break;
-        
-        case CPU_SCHED_STDOUT:
+            break;
+        }
+        case CPU_SCHED_STDOUT:{
             uint32_t dirLogica;
             uint32_t tamanio;
             recv(socketCliente, &dirLogica,     sizeof(uint32_t), MSG_WAITALL);
@@ -411,22 +422,24 @@ void manejarSyscallIO(int socketCliente){
             void* datos = recibir_buffer(&size, socketKernelMemory);
 
             // mandamos datos al modulo IO
-            t_modulo_io* modulo = buscarModulo(SCHED_IO_STDOUT);
-            if(modulo->ocupado) {
+            t_modulo_io* moduloSTDOUT = buscarModulo(SCHED_IO_STDOUT);
+            if(moduloSTDOUT->ocupado) {
                 t_pedido_io* pedido = malloc(sizeof(t_pedido_io));
                 pedido->pcb         = pcb;
                 pedido->tamanio     = tamanio;
-                queue_push(modulo->cola, pedido);
+                queue_push(moduloSTDOUT->cola, pedido);
             }
             else {
-                modulo->ocupado = true;
+                moduloSTDOUT->ocupado = true;
                 t_op_code codigoOp = SCHED_IO_STDOUT;
-                send(modulo->socket, &codigoOp,    sizeof(t_op_code),   0);
-                send(modulo->socket, &pid,         sizeof(uint32_t),    0);
-                enviar_buffer(modulo->socket, datos, size);
+                send(moduloSTDOUT->socket, &codigoOp,    sizeof(t_op_code),   0);
+                send(moduloSTDOUT->socket, &pid,         sizeof(uint32_t),    0);
+                enviar_buffer(moduloSTDOUT->socket, datos, size);
             }
             free(datos);
-        break;
+        
+            break;
+        }
     }
 }
 
@@ -464,7 +477,7 @@ void manejarFinIO(int socketIO){
     pthread_mutex_unlock(&mutexDispatcher);
 
     //vemos si algun otro proceso esta esperando ese IO
-    t_modulo_io* modulo = buscarModulo(socketIO);
+    t_modulo_io* modulo = buscarModuloPorSocket(socketIO);
     
     if(!queue_is_empty(modulo->cola)) {
         t_pedido_io* siguiente  = queue_pop(modulo->cola);
@@ -481,9 +494,24 @@ void manejarFinIO(int socketIO){
                 send(modulo->socket, &pcbSiguiente->pid, sizeof(uint32_t), 0);
                 send(modulo->socket, &siguiente->tamanio, sizeof(uint32_t), 0);
                 break;
-            case SCHED_IO_STDOUT:
-                // TODO
+            case SCHED_IO_STDOUT: {
+
+                //Repite logica con la syscallIO, podria abstraerse la comunicacion a una funcion
+                t_op_code codigoOp = SCHED_MEM_LEER;
+                send(socketKernelMemory, &codigoOp, sizeof(t_op_code), 0);
+                send(socketKernelMemory, &pcbSiguiente->pid, sizeof(uint32_t),  0);
+                send(socketKernelMemory, &pcbSiguiente->dirLogica, sizeof(uint32_t),  0);
+                send(socketKernelMemory, &siguiente->tamanio, sizeof(uint32_t),  0);
+
+                int size;
+                void* datos = recibir_buffer(&size, socketKernelMemory);
+
+                enviar_operacion(modulo->socket, SCHED_IO_STDOUT);
+                send(modulo->socket, &pcbSiguiente->pid, sizeof(uint32_t), 0);
+                enviar_buffer(modulo->socket, datos, size);
+                free(datos);
                 break;
+            }
         }
         free(siguiente);
     }
@@ -491,4 +519,21 @@ void manejarFinIO(int socketIO){
         modulo->ocupado = false;
     }
 
+}
+
+t_modulo_io* buscarModuloPorSocket(int socketIO) {
+    pthread_mutex_lock(&mutexModulosIO);
+
+    t_modulo_io* resultado = NULL;
+    for(int i = 0; i < list_size(listaIO); i++) {
+        t_modulo_io* modulo = list_get(listaIO, i);
+
+        if(modulo->socket == socketIO) {
+            resultado = modulo;
+            break;
+        }
+    }
+    
+    pthread_mutex_unlock(&mutexModulosIO);
+    return resultado;
 }

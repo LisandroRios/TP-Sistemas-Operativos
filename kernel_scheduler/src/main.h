@@ -87,4 +87,7 @@ void manejarDesalojo(int socketCliente);
 void manejarSyscallIO(int socketCliente);
 void manejarSyscallMutex(int socketCliente);
 
+void manejarFinIO(int socketIO);
+t_modulo_io* buscarModuloPorSocket(int socketIO);
+
 #endif
