@@ -32,7 +32,7 @@ void atender_scheduler(int socket) {
             uint32_t pid;
             recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
 
-            finalizar_proceso(pid);
+            // finalizar_proceso(pid);
 
             log_info(logger, "## PID: %d - Proceso Finalizado", pid);
 

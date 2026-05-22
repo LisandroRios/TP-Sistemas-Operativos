@@ -38,9 +38,9 @@ typedef enum {
     JNZ,
     COPY_MEM,
     //syscalls
-    MUTEX_CREATE,
-    MUTEX_LOCK,
-    MUTEX_UNLOCK,
+    MUTEX_CREATE_CPU,
+    MUTEX_LOCK_CPU,
+    MUTEX_UNLOCK_CPU,
     MEM_ALLOC,
     MEM_FREE,
     SLEEP,

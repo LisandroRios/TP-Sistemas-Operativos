@@ -33,7 +33,7 @@ uint32_t traducir_direccion(uint32_t direccion_logica, uint32_t tamaño_operacio
         log_error(logger_cpu,
                   "## MMU - SEGMENTATION FAULT: segmento %d no existe para PID %d",
                   num_segmento, contexto->pid);
-        devolver_al_kernel(contexto, SEG_FAULT, NULL);
+        devolver_al_kernel(contexto, MOTIVO_SEG_FAULT, NULL);
         *seg_fault_out = true;
         return (uint32_t)-1;
     }
@@ -43,7 +43,7 @@ uint32_t traducir_direccion(uint32_t direccion_logica, uint32_t tamaño_operacio
         log_error(logger_cpu,
                   "## MMU - SEGMENTATION FAULT: desplazamiento(%d) + tamaño(%d) > tamaño_segmento(%d) para PID %d",
                   desplazamiento, tamaño_operacion, segmento->tamaño, contexto->pid);
-        devolver_al_kernel(contexto, SEG_FAULT, NULL);
+        devolver_al_kernel(contexto, MOTIVO_SEG_FAULT, NULL);
         *seg_fault_out = true;
         return (uint32_t)-1;
     }

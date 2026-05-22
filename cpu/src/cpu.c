@@ -208,9 +208,9 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
         case COPY_MEM: *seg_fault = ejecutar_copy_mem(partes[1], contexto); break;
 
         // Syscalls -> desalojan la CPU (el PC ya fue incrementado dentro de gestionar_syscalls)
-        case MUTEX_CREATE:
-        case MUTEX_LOCK:
-        case MUTEX_UNLOCK:
+        case MUTEX_CREATE_CPU:
+        case MUTEX_LOCK_CPU:
+        case MUTEX_UNLOCK_CPU:
         case MEM_ALLOC:
         case MEM_FREE:
         case SLEEP:
