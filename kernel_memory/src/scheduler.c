@@ -3,10 +3,10 @@
 #include <stdio.h>
 
 void atender_scheduler(int socket) {
-    op_code operacion; // <-- Cambiado a op_code
+    t_op_code operacion; // <-- Cambiado a op_code
 
     while (1) {
-        int bytes = recv(socket, &operacion, sizeof(op_code), 0);
+        int bytes = recv(socket, &operacion, sizeof(t_op_code), 0);
 
         if (bytes <= 0) {
             log_info(logger, "## Scheduler desconectado");
@@ -23,8 +23,8 @@ void atender_scheduler(int socket) {
             crear_proceso(pid, path);
             free(path);
 
-            op_code respuesta = RESP_OK; 
-            send(socket, &respuesta, sizeof(op_code), 0);
+            t_op_code respuesta = RESP_OK; 
+            send(socket, &respuesta, sizeof(t_op_code), 0);
             break;
         }
 
@@ -36,8 +36,8 @@ void atender_scheduler(int socket) {
 
             log_info(logger, "## PID: %d - Proceso Finalizado", pid);
 
-            op_code respuesta = RESP_OK;
-            send(socket, &respuesta, sizeof(op_code), 0);
+            t_op_code respuesta = RESP_OK;
+            send(socket, &respuesta, sizeof(t_op_code), 0);
             break;
         }
 
@@ -46,8 +46,8 @@ void atender_scheduler(int socket) {
 
             log_info(logger, "## Consulta de memoria libre - Respondiendo: %d bytes", memoria_libre);
 
-            op_code respuesta = RESP_OK;
-            send(socket, &respuesta, sizeof(op_code), 0);
+            t_op_code respuesta = RESP_OK;
+            send(socket, &respuesta, sizeof(t_op_code), 0);
             send(socket, &memoria_libre, sizeof(uint32_t), 0);
             break;
         }

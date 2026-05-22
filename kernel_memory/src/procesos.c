@@ -96,6 +96,7 @@ t_proceso* buscar_proceso(uint32_t pid) {
 }
 
 // ── finalizar_proceso ─────────────────────────────────────────────────────────
+/*
 void finalizar_proceso(int pid) {
     pthread_mutex_lock(&mutex_procesos);
 
@@ -121,30 +122,4 @@ void finalizar_proceso(int pid) {
     
     log_info(logger, "## PID: %d - Estructuras de proceso liberadas en memoria", pid);
 }
-
-/*   POR AHORA COMENTADO, EL CHECKPOINT NO PIDE QUE LO FINALICEMOS AUN
-// ── finalizar_proceso ─────────────────────────────────────────────────────────
-// Libera toda la memoria del contexto y lo saca de la lista.
-void finalizar_proceso(int pid) {
-    pthread_mutex_lock(&mutex_tabla_procesos);
-
-    bool _mismo_pid(void* e) {
-        return ((t_contexto_proceso*)e)->pid == pid;
-    }
-
-    // list_remove_by_condition saca el elemento y devuelve el puntero
-    t_contexto_proceso* ctx = list_remove_by_condition(tabla_procesos, _mismo_pid);
-
-    pthread_mutex_unlock(&mutex_tabla_procesos);
-
-    if (ctx == NULL) {
-        log_error(logger, "finalizar_proceso: PID %d no encontrado", pid);
-        return;
-    }
-
-    free(ctx->path_instrucciones);
-    list_destroy(ctx->tabla_segmentos); // en CK2 está vacía, igual la limpiamos
-    free(ctx);
-}
-
 */

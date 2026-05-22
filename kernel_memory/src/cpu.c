@@ -4,10 +4,10 @@
 #include <unistd.h> 
 
 void atender_cpu(int socket) {
-    op_code operacion; // <-- Cambiado a op_code (el enum grande de utils.h)
+    t_op_code operacion; // <-- Cambiado a op_code (el enum grande de utils.h)
 
     while (1) {
-        int bytes = recv(socket, &operacion, sizeof(op_code), 0);
+        int bytes = recv(socket, &operacion, sizeof(t_op_code), 0);
 
         if (bytes <= 0) {
             log_info(logger, "## CPU desconectada");
@@ -27,8 +27,8 @@ void atender_cpu(int socket) {
 
             if (proceso == NULL || pc >= (uint32_t)proceso->total_instrucciones) {
                 log_error(logger, "## Fetch denegado: PID %d o PC %d fuera de rango", pid, pc);
-                op_code error_op = RESP_ERROR; 
-                send(socket, &error_op, sizeof(op_code), 0);
+                t_op_code error_op = RESP_ERROR; 
+                send(socket, &error_op, sizeof(t_op_code), 0);
                 break;
             }
 
@@ -41,8 +41,8 @@ void atender_cpu(int socket) {
             log_info(logger, "## PID: %d - Obtener instrucción: %d - Instrucción: %s", pid, pc, instruccion);
 
             // Usamos op_code y send directamente para no chocar con enviar_operacion
-            op_code respuesta = MEM_RESPUESTA_INSTRUCCION; 
-            send(socket, &respuesta, sizeof(op_code), 0);
+            t_op_code respuesta = MEM_RESPUESTA_INSTRUCCION; 
+            send(socket, &respuesta, sizeof(t_op_code), 0);
             enviar_string(socket, instruccion); 
             break;
         }
@@ -57,8 +57,8 @@ void atender_cpu(int socket) {
 
             log_info(logger, "## PID: %d - Operacion de lectura (mock OK)", pid);
 
-            op_code respuesta = RESP_OK; 
-            send(socket, &respuesta, sizeof(op_code), 0);
+            t_op_code respuesta = RESP_OK; 
+            send(socket, &respuesta, sizeof(t_op_code), 0);
             break;
         }
 
@@ -72,8 +72,8 @@ void atender_cpu(int socket) {
 
             log_info(logger, "## PID: %d - Operacion de escritura (mock OK)", pid);
 
-            op_code respuesta = RESP_OK;
-            send(socket, &respuesta, sizeof(op_code), 0);
+            t_op_code respuesta = RESP_OK;
+            send(socket, &respuesta, sizeof(t_op_code), 0);
             break;
         }
 
