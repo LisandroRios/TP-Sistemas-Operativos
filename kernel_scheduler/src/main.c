@@ -201,6 +201,9 @@ void* manejarConexionCpu(int socketCliente) { // Recibe un file descriptor de la
 
         encolarCpu(socketCliente);
     }
+
+    log_warning(logger, "## CPU desconectada");
+    return NULL;
 }
 
 void encolarCpu(int socketCliente) {
@@ -525,6 +528,10 @@ void manejarFinIO(int socketIO){
                 free(datos);
                 break;
             }
+            default:
+                log_error(logger, "## Tipo de IO desconocido: %d", modulo->tipo);
+                break;
+            
         }
         free(siguiente);
     }
@@ -559,7 +566,7 @@ void manejarSyscallMutex(int socketCliente) {
     recv(socketCliente, &tipo, sizeof(uint8_t), MSG_WAITALL);
     char* nombreMutex = recibir_string(socketCliente);
 
-    t_pcb* pcb = buscarPcbPorPid(pid);
+    t_pcb* pcb = buscarPcb(pid);
 
     switch(tipo) {
         case MUTEX_CREATE:

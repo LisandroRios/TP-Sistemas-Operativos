@@ -69,10 +69,11 @@ typedef struct {
 
 t_pcb* crearPcb(int pid, char* scriptPath, int priority);
 t_pcb* buscarPcb(uint32_t pid);
+
 t_modulo_io* buscarModulo(t_op_code tipo);
 void admitirProceso(t_scheduler* scheduler, t_pcb* pcb);
 void inicializarScheduler();
-void manejarInitProc(char* scriptPath, int priority);
+void manejarInitProc(int sockerCliente);
 void* manejarCliente(void* arg);
 void* timerQuantum(void* arg);
 void* manejarConexionCpu(int socketCliente);
@@ -82,8 +83,11 @@ void encolarCpu(int socketCliente);
 void manejarDesalojo(int socketCliente);
 void manejarSyscallIO(int socketCliente);
 void manejarSyscallMutex(int socketCliente);
-
 void manejarFinIO(int socketIO);
 t_modulo_io* buscarModuloPorSocket(int socketIO);
+void crearMutex(char* nombre);
+void lockMutex(t_pcb* pcb, char* nombre);
+void unlockMutex(t_pcb* pcb, char* nombre);
+t_mutex* buscarMutex(char* nombre);
 
 #endif
