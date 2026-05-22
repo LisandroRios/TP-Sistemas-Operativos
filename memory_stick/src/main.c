@@ -52,7 +52,7 @@ int main(int argc, char* argv[]) {
         log_info(log, "Fallo en la conexion con Kernel Memory. ABORTANDO");
         exit(EXIT_FAILURE);
     }
-    
+    enviar_operacion(socketMemoryKernel, HANDSHAKE_MEMORY_STICK);
     log_info(log, "## Conexion establecida con Kernel Memory");
 
      puertoServidor = config_get_string_value(config, "PUERTO_ESCUCHA");

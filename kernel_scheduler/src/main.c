@@ -41,13 +41,14 @@ int main(int argc, char* argv[]) {
     }
 
     // Mandamos el handshake usando la funcion de utils
-    if (realizarHandshake(socketKernelMemory, HANDSHAKE_KERNEL_SCHEDULER, logger) < 0) {
+    /*if (realizarHandshake(socketKernelMemory, HANDSHAKE_KERNEL_SCHEDULER, logger) < 0) {
         log_error(logger, "Fallo el handshake con Kernel Memory");
         close(socketKernelMemory);
         return -1;
     }
+    */
+    enviar_operacion(socketKernelMemory, HANDSHAKE_KERNEL_SCHEDULER);
     log_info(logger, "## Conectado a Kernel Memory");
-
     // Levantar el servidor para CPUs e IO
     int socketServidor = iniciar_servidor(puertoEscucha);
     if (socketServidor < 0) {
@@ -71,7 +72,7 @@ int main(int argc, char* argv[]) {
     pthread_detach(hiloDispatcher);
 
     pthread_t hiloServidor;
-    pthread_create(&hiloServidor, NULL, atender_conexiones, args);
+    pthread_create(&hiloServidor, NULL, atenderConexiones, args);
     pthread_join(hiloServidor, NULL); // queda bloqueado esperando
 
     config_destroy(config);
