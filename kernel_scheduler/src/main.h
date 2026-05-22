@@ -7,7 +7,6 @@
 #define PRIORIDAD_MAXIMA 0
 
 extern t_queue* cpuLibres; // Cola de procesos listos para ejecutar en CPU
-
 extern pthread_mutex_t mutexDispatcher;
 extern pthread_mutex_t mutexCpuId;
 extern pthread_mutex_t mutexIOId;
@@ -35,7 +34,7 @@ typedef struct {
     t_queue* newQueue;
     t_queue* readyQueue;   // FIFO o RR en CP2
     t_queue* blockQueue;   // esperando IO
-//  t_list*  mutexList;    // lista de t_mutex*
+    t_list*  listaMutex;    // lista de t_mutex*
     t_list*  modulosIO;    // modulosIO conectados
     int      nextPid;      // contador para asignar PIDs
 } t_scheduler;
@@ -61,14 +60,11 @@ typedef struct {
     int socketCpu;
 } t_args_timer;
 
-
-/*
 typedef struct {
-    char*    name;
-    uint32_t ownerPID;     // PID que lo tiene tomado, -1 si libre
-    t_queue* waitingQueue; // procesos esperando este mutex
+    char*    nombre;
+    uint32_t ownerPid;   // PID que lo tiene tomado, -1 si libre
+    t_queue* colaEspera; // procesos esperando este mutex
 } t_mutex;
-*/
 
 
 t_pcb* crearPcb(int pid, char* scriptPath, int priority);

@@ -72,7 +72,14 @@ typedef enum {
     /* Genéricas */
     RESP_OK,
     RESP_ERROR,
-    } t_op_code;
+} t_op_code;
+
+typedef enum {
+    MUTEX_CREATE,
+    MUTEX_LOCK,
+    MUTEX_UNLOCK,
+} t_mutex_code;
+
 
 typedef enum {
     MOTIVO_FIN_QUANTUM,
