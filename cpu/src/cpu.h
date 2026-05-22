@@ -67,15 +67,15 @@ extern int tam_max_segmento;
 
 void inicializar_cpu(char* config_path, char* id);
 void conectar_servidores();
-// recibir_opcode_km: lee el próximo op_code de KM, procesando NUEVO_MEMORY_STICK inline.
+// recibir_opcode_km: lee el próximo t_op_code de KM, procesando NUEVO_MEMORY_STICK inline.
 // Reemplaza al hilo escuchar_kernel_memory para evitar condición de carrera en fd_memoria.
-op_code recibir_opcode_km();
+t_op_code recibir_opcode_km();
 void ciclo_de_instruccion(t_contexto* contexto);
 char* fetch(t_contexto* contexto);
 void* obtener_puntero_a_registro(t_contexto* contexto, char* nombre_registro);
 void execute_con_resultado(t_instruccion_code codigo, char** partes, t_contexto* contexto, bool* modifico_pc, bool* seg_fault);
 void checkInterrupt(t_contexto* contexto);
-void devolver_al_kernel(t_contexto* contexto, op_code motivo, char** partes);
+void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes);
 bool hay_interrupcion();
 t_instruccion_code string_to_enum(char* nombre);
 bool es_registro_8bit(char* reg);

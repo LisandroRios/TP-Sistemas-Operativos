@@ -69,17 +69,17 @@ void conectar_servidores() {
 }
 
 
-// recibir_opcode_km: lee el próximo op_code de Kernel Memory.
-op_code recibir_opcode_km() {
+// recibir_opcode_km: lee el próximo t_op_code de Kernel Memory.
+t_op_code recibir_opcode_km() {
     while (1) {
-        op_code codigo;
-        int n = recv(fd_memoria, &codigo, sizeof(op_code), MSG_WAITALL);
+        t_op_code codigo;
+        int n = recv(fd_memoria, &codigo, sizeof(t_op_code), MSG_WAITALL);
         if (n <= 0) {
             log_error(logger_cpu, "Se perdió la conexión con Kernel Memory");
-            return (op_code)-1;
+            return (t_op_code)-1;
         }
 
-        if (codigo == (op_code)NUEVO_MEMORY_STICK) {
+        if (codigo == (t_op_code)NUEVO_MEMORY_STICK) {
             // Notificación de nuevo Memory Stick: conectar y volver a esperar
             char* ip = recibir_string(fd_memoria);
             char* puerto = recibir_string(fd_memoria);
@@ -100,9 +100,9 @@ op_code recibir_opcode_km() {
             }
             free(ip);
             free(puerto);
-            // No retorna: sigue el loop para leer el siguiente op_code
+            // No retorna: sigue el loop para leer el siguiente t_op_code
         } else {
-            return codigo; // op_code que el llamador esperaba
+            return codigo; // t_op_code que el llamador esperaba
         }
     }
 }
@@ -230,7 +230,7 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
 
 // TODO: preguntar si el kernel recibe esto tal cual como lo paso acá (con las partes[i])
 // Devuelve el proceso al Kernel en caso de desalojo/interrupcion.
-void devolver_al_kernel(t_contexto* contexto, op_code motivo, char** partes) {
+void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes) {
     // Guarda el contexto (registros) en Kernel Memory (CPU_GUARDAR_CONTEXTO)
     enviar_operacion(fd_memoria, CPU_GUARDAR_CONTEXTO);
     send(fd_memoria, &(contexto->pid), sizeof(int), 0);
@@ -238,7 +238,7 @@ void devolver_al_kernel(t_contexto* contexto, op_code motivo, char** partes) {
     enviar_buffer(fd_memoria, &(contexto->registros), sizeof(t_registros));
 
     // Esperar confirmación de KM (RESP_OK)
-    op_code respuesta_km = recibir_opcode_km();
+    t_op_code respuesta_km = recibir_opcode_km();
     if (respuesta_km != RESP_OK) {
         log_error(logger_cpu, "PID: %d - Error al guardar contexto en KM (resp: %d)", contexto->pid, respuesta_km);
     }
@@ -267,15 +267,15 @@ char* fetch(t_contexto* contexto) {
     log_info(logger_cpu, "## PID: %d - FETCH - Program Counter: %d",
              contexto->pid, contexto->registros.PC);
 
-    // Enviar pedido a Kernel Memory usando el op_code correcto del protocolo
+    // Enviar pedido a Kernel Memory usando el t_op_code correcto del protocolo
     enviar_operacion(fd_memoria, CPU_FETCH_INSTRUCCION);
     send(fd_memoria, &(contexto->pid), sizeof(int), 0);
     send(fd_memoria, &(contexto->registros.PC), sizeof(uint32_t), 0);
 
     // KM responde: MEM_RESPUESTA_INSTRUCCION + string con la instrucción
     // Usamos recibir_opcode_km() para manejar inline NUEVO_MEMORY_STICK
-    op_code resp = recibir_opcode_km();
-    if (resp == (op_code)-1) {
+    t_op_code resp = recibir_opcode_km();
+    if (resp == (t_op_code)-1) {
         log_error(logger_cpu, "PID: %d - Se perdió la conexión con Kernel Memory en FETCH", contexto->pid);
         return NULL;
     }
@@ -294,7 +294,7 @@ char* fetch(t_contexto* contexto) {
 
 // TODO: Está desactivado, Si el kernel usa sockets separados, nos sirve. Si no, no
 // Hilo que escucha el socket de dispatch para recibir interrupciones del Scheduler.
-// El Scheduler envía: SCHED_INTERRUPCION_CPU (op_code) + PID (uint32_t) al expirar el quantum.
+// El Scheduler envía: SCHED_INTERRUPCION_CPU (t_op_code) + PID (uint32_t) al expirar el quantum.
 // NOTA: Como el Scheduler usa el mismo socket para dispatch e interrupciones, este hilo
 // y el ciclo principal compiten por ese socket. Para CK2 esta función existe pero NO se
 // lanza como hilo separado — las interrupciones se detectan vía hay_interrupcion() que
@@ -304,8 +304,8 @@ void* hilo_escucha_interrupciones(void* arg) {
     int socket_interrupt = *(int*)arg;
 
     while (1) {
-        op_code cod_op;
-        int n = recv(socket_interrupt, &cod_op, sizeof(op_code), MSG_WAITALL);
+        t_op_code cod_op;
+        int n = recv(socket_interrupt, &cod_op, sizeof(t_op_code), MSG_WAITALL);
         if (n <= 0) {
             log_error(logger_cpu, "Se perdió la conexión de interrupciones con el Kernel Scheduler.");
             break;

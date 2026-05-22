@@ -286,7 +286,7 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
 }
 
 // Syscalls
-void gestionar_syscalls(t_contexto* contexto, op_code motivo, char** partes) {
+void gestionar_syscalls(t_contexto* contexto, t_op_code motivo, char** partes) {
     // no se resuelven en CPU.
     // incrementar PC antes de devolver el contexto, así el Kernel sabe de dónde reanudar
     contexto->registros.PC++;

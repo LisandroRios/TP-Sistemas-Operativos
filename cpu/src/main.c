@@ -37,8 +37,8 @@ int main(int argc, char* argv[]) {
         log_info(logger_cpu, "CPU %s: esperando proceso del Kernel Scheduler...", cpu_id);
 
         // 1) Recibir operación del Scheduler por el socket de dispatch
-        op_code op;
-        int n = recv(fd_kernel_dispatch, &op, sizeof(op_code), MSG_WAITALL);
+        t_op_code op;
+        int n = recv(fd_kernel_dispatch, &op, sizeof(t_op_code), MSG_WAITALL);
         if (n <= 0) {
             log_error(logger_cpu, "Se perdió la conexión con el Kernel Scheduler. Terminando CPU.");
             break;
@@ -69,7 +69,7 @@ int main(int argc, char* argv[]) {
         enviar_operacion(fd_memoria, CPU_OBTENER_CONTEXTO);
         send(fd_memoria, &(contexto->pid), sizeof(int), 0);
 
-        op_code respuesta_km = recibir_opcode_km();
+        t_op_code respuesta_km = recibir_opcode_km();
         if (respuesta_km == MEM_RESPUESTA_CONTEXTO) {
             int size;
             void* buffer = recibir_buffer(&size, fd_memoria);
