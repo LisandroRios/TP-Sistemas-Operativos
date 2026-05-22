@@ -108,6 +108,19 @@ typedef struct
 	t_buffer* buffer;
 } t_paquete;
 
+typedef struct {
+    uint32_t PC;
+    uint8_t AX, BX, CX, DX;
+    uint32_t EAX, EBX, ECX, EDX;
+    uint32_t SI; //direccion logica de mem - origen
+    uint32_t DI; //direccion logica de mem - destino
+} t_registros;
+
+typedef struct {
+    int pid;
+    t_registros registros;
+    t_list* tabla_segmentos;
+} t_contexto;
 
 
 int crear_conexion(char* ip, char* puerto);

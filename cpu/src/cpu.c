@@ -51,10 +51,12 @@ void conectar_servidores() {
     fd_kernel_dispatch = crear_conexion(ip_kernel, puerto_kernel);
 
     if (fd_kernel_dispatch != -1) {
-        // Handshake: el scheduler espera HANDSHAKE_CPU y luego envía el ID asignado
+        // Handshake: enviamos HANDSHAKE_CPU, el scheduler responde HANDSHAKE_OK + ID asignado
         enviar_operacion(fd_kernel_dispatch, HANDSHAKE_CPU);
+        t_op_code resp_hs;
+        recv(fd_kernel_dispatch, &resp_hs, sizeof(t_op_code), MSG_WAITALL);   // HANDSHAKE_OK
         uint32_t id_asignado;
-        recv(fd_kernel_dispatch, &id_asignado, sizeof(uint32_t), MSG_WAITALL);
+        recv(fd_kernel_dispatch, &id_asignado, sizeof(uint32_t), MSG_WAITALL); // ID asignado
         log_info(logger_cpu, "## Conectado a Kernel Scheduler (dispatch) - ID asignado: %d", id_asignado);
     } else {
         log_error(logger_cpu, "Error al conectar con Kernel Scheduler (dispatch)");

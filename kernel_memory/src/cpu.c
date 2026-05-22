@@ -16,6 +16,24 @@ void atender_cpu(int socket) {
 
         switch (operacion) {
 
+        case CPU_OBTENER_CONTEXTO: {
+            uint32_t pid;
+            recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+            t_proceso* proceso = buscar_proceso(pid);
+            log_info(logger, "## PID: %d - Contexto solicitado por CPU", pid);
+
+            // Responder con el contexto (usamos op_code y send directo para no chocar con enviar_operacion)
+            t_op_code respuesta = MEM_RESPUESTA_CONTEXTO; 
+            send(socket, &respuesta, sizeof(t_op_code), 0);
+            enviar_buffer(socket, &(proceso->registros), sizeof(t_registros)); 
+            
+            // La tabla de segmentos se enviaría aquí si la implementáramos
+
+            break;
+            
+        }
+
         case CPU_FETCH_INSTRUCCION: {
             uint32_t pid;
             uint32_t pc;

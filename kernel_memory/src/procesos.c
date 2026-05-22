@@ -62,6 +62,7 @@ t_proceso* crear_proceso(uint32_t pid, char* script_path) {
     proceso->pid                 = pid;
     proceso->instrucciones       = instrucciones;
     proceso->total_instrucciones = total;
+    memset(&proceso->registros, 0, sizeof(t_registros));
 
     pthread_mutex_lock(&mutex_procesos);
     list_add(lista_procesos, proceso);

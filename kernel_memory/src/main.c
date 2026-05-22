@@ -86,7 +86,7 @@ void* handler_cliente(void* arg) {
             atender_cpu(socket);  // ← acá el hilo se queda atendiendo
             // cuando atender_cpu retorna, la CPU se desconectó
             // sacar el fd de la lista
-            break;
+            return NULL;  // ← no ejecutar el HANDSHAKE_OK + close de abajo
             /*
             pthread_mutex_lock(&mutex_cpus);
             list_remove_element(lista_cpus, fd_cpu);

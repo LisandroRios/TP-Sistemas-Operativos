@@ -23,6 +23,7 @@ typedef struct {
     uint32_t              pid;  //el id del proceso
     char**            instrucciones; // archivo de pseudocódigo asociado
     int      total_instrucciones;//cuantas instrucciones tiene el proceso en total
+    t_registros        registros; // los registros del proceso (PC, AX, BX, CX, DX)
 } t_proceso;
 
 //info de los memory sticks conectados

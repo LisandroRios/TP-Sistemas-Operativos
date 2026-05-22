@@ -65,6 +65,9 @@ int main(int argc, char* argv[]) {
 
     // Creamos proceso principal
     t_pcb* procesoPrincipal = crearPcb(0, scriptPathInicial, PRIORIDAD_MAXIMA);
+    enviar_operacion(socketKernelMemory, SCHED_CREAR_PROCESO);
+    send(socketKernelMemory, &procesoPrincipal->pid, sizeof(uint32_t), 0);
+    enviar_string(socketKernelMemory, scriptPathInicial);
     admitirProceso(scheduler, procesoPrincipal); 
 
     pthread_t hiloDispatcher;
@@ -147,22 +150,34 @@ void* manejarCliente(void* arg) {
     int socketCliente = *(int*)arg;
     free(arg);
 
-    // Recibimos el handshake y respondemos HANDSHAKE_OK automaticamente
-    int operacion = recibirHandshake(socketCliente, logger);
+    // Leer el op_code del handshake manualmente (sin responder HANDSHAKE_OK todavía,
+    // porque cada case necesita enviar datos adicionales antes o después)
+    t_op_code operacion;
+    if (recv(socketCliente, &operacion, sizeof(t_op_code), MSG_WAITALL) <= 0) {
+        log_error(logger, "## Error al recibir handshake, cerrando conexion");
+        close(socketCliente);
+        return NULL;
+    }
+    log_info(logger, "## Handshake recibido (op=%d)", (int)operacion);
 
     switch (operacion) {
         case HANDSHAKE_CPU:
+            // Para CPU: primero HANDSHAKE_OK, luego el ID (manejarConexionCpu los envía en orden)
             manejarConexionCpu(socketCliente);
             break;
-        case HANDSHAKE_IO:
+        case HANDSHAKE_IO: {
+            // Para IO: responder HANDSHAKE_OK antes de atender
+            t_op_code ok = HANDSHAKE_OK;
+            send(socketCliente, &ok, sizeof(t_op_code), 0);
             manejarConexionIO(socketCliente);
             break;
+        }
         case -1:
             log_error(logger, "## Error en el handshake, cerrando conexion");
             close(socketCliente);
             break;
         default:
-            log_warning(logger, "## Conexion desconocida (op=%d), cerrando", operacion);
+            log_warning(logger, "## Conexion desconocida (op=%d), cerrando", (int)operacion);
             close(socketCliente);
             break;
     }
@@ -176,6 +191,9 @@ void* manejarConexionCpu(int socketCliente) { // Recibe un file descriptor de la
     uint32_t miId = cpuId++;
     pthread_mutex_unlock(&mutexCpuId);
 
+    // La CPU espera: primero HANDSHAKE_OK, luego el ID asignado
+    t_op_code ok = HANDSHAKE_OK;
+    send(socketCliente, &ok, sizeof(t_op_code), 0);
     send(socketCliente, &miId, sizeof(uint32_t), 0);
     log_info(logger, "## CPU %i Conectada", miId);
 
