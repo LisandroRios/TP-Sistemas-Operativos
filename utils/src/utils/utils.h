@@ -32,6 +32,7 @@ typedef enum {
     CPU_SCHED_STDIN,
     CPU_SCHED_STDOUT,
     CPU_SYSCALL_MUTEX,
+    CPU_SYSCALL_INIT_PROC,
     SCHED_INTERRUPCION_CPU,
 
     /* Scheduler <-> Kernel Memory */

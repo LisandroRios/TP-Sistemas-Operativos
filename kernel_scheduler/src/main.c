@@ -80,13 +80,25 @@ int main(int argc, char* argv[]) {
 
 // --------- FUNCIONES ------------ 
 
-/*
-void manejarInitProc(char* scriptPath, int priority) {
-    t_pcb* nuevoPcb = crearPcb(scheduler->nextPid++, scriptPath, priority);
-    kernel_memory_crear_proceso(nuevoPcb->pid, scriptPath); // avisa a KM
+void manejarInitProc(int socketCliente) {
+    uint32_t pidPadre;
+    uint32_t prioridad;
+    recv(socketCliente, &pidPadre, sizeof(uint32_t), MSG_WAITALL);
+    char* scriptPath = recibir_string(socketCliente);
+    recv(socketCliente, &prioridad, sizeof(uint32_t), MSG_WAITALL);
+    //creamos proceso hijo
+    t_pcb* nuevoPcb = crearPcb(scheduler->nextPid++, scriptPath, prioridad);
+
+    //avisamos a kernelMemory
+    enviar_operacion(socketKernelMemory, SCHED_CREAR_PROCESO);
+    send(socketKernelMemory, &nuevoPcb->pid, sizeof(uint32_t), 0);
+    enviar_string(socketKernelMemory, scriptPath);
+
+    //admitimos el proceso nuevo
     admitirProceso(scheduler, nuevoPcb);
+
+    free(scriptPath);
 }
-*/
 
 t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
     t_pcb* pcb = malloc(sizeof(t_pcb));
@@ -179,6 +191,9 @@ void* manejarConexionCpu(int socketCliente) { // Recibe un file descriptor de la
                 break;
             case CPU_SYSCALL_MUTEX:
                 manejarSyscallMutex(socketCliente);
+                break;
+            case CPU_SYSCALL_INIT_PROC:
+                manejarInitProc(socketCliente);
                 break;
             default:
                 log_error(logger,  "interrupcion desconocida");
