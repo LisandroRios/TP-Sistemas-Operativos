@@ -97,30 +97,32 @@ t_proceso* buscar_proceso(uint32_t pid) {
 }
 
 // ── finalizar_proceso ─────────────────────────────────────────────────────────
-/*
-void finalizar_proceso(int pid) {
+
+void finalizar_proceso(uint32_t pid) {
+
     pthread_mutex_lock(&mutex_procesos);
-
-    bool _mismo_pid(void* e) {
-        return ((t_proceso*)e)->pid == pid;
+    
+    t_proceso* proceso = NULL;
+    for(int i = 0; i < list_size(lista_procesos); i++) {
+        t_proceso* p = list_get(lista_procesos, i);
+        if(p->pid == pid) {
+            proceso = list_remove(lista_procesos, i);
+            break;
+        }
     }
-
-    t_proceso* proceso = list_remove_by_condition(lista_procesos, _mismo_pid);
+    
     pthread_mutex_unlock(&mutex_procesos);
 
-    if (proceso == NULL) {
+    if(proceso == NULL) {
         log_error(logger, "finalizar_proceso: PID %d no encontrado", pid);
         return;
     }
 
-    // Primero liberamos cada uno de los strings de las instrucciones
-    for (int i = 0; i < proceso->total_instrucciones; i++) {
+    for(int i = 0; i < proceso->total_instrucciones; i++) {
         free(proceso->instrucciones[i]);
     }
-    // Luego liberamos el array de punteros y la estructura en sí
     free(proceso->instrucciones);
     free(proceso);
-    
-    log_info(logger, "## PID: %d - Estructuras de proceso liberadas en memoria", pid);
+
+    log_info(logger, "## PID: %d - Proceso finalizado y memoria liberada", pid);
 }
-*/

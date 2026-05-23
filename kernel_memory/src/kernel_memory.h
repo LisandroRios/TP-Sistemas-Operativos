@@ -40,7 +40,7 @@ void  notificar_nuevo_memory_stick(char* ip, char* puerto);
 // procesos.c
 t_proceso* crear_proceso(uint32_t pid, char* script_path);
 t_proceso* buscar_proceso(uint32_t pid);
-// void finalizar_proceso(int pid);
+void finalizar_proceso(int pid);
 
 // cpu.c
 void atender_cpu(int socket);
