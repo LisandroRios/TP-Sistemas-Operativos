@@ -34,6 +34,36 @@ void atender_cpu(int socket) {
             
         }
 
+        case CPU_GUARDAR_CONTEXTO: {
+            uint32_t pid;
+            // 1. Recibimos el PID
+            recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+            // 2. Recibimos el buffer con los registros empaquetados por la CPU
+            int size_buffer;
+            void* buffer = recibir_buffer(&size_buffer, socket);
+
+            // 3. Buscamos el proceso y actualizamos sus registros
+            t_proceso* proceso = buscar_proceso(pid);
+            if (proceso != NULL) {
+                pthread_mutex_lock(&mutex_procesos);
+                // Copiamos la data del buffer directamente a la estructura de registros
+                memcpy(&(proceso->registros), buffer, sizeof(t_registros));
+                pthread_mutex_unlock(&mutex_procesos);
+                log_info(logger, "## PID: %d - Contexto guardado correctamente", pid);
+            } else {
+                log_error(logger, "Error al guardar contexto: PID %d no encontrado", pid);
+            }
+
+            // 4. Liberamos el buffer temporal
+            free(buffer);
+
+            // 5. Respondemos a la CPU que ya lo guardamos
+            t_op_code respuesta = RESP_OK;
+            send(socket, &respuesta, sizeof(t_op_code), 0);
+            break;
+        }
+        
         case CPU_FETCH_INSTRUCCION: {
             uint32_t pid;
             uint32_t pc;
