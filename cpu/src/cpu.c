@@ -59,12 +59,6 @@ void conectar_servidores() {
     } else {
         log_error(logger_cpu, "Error al conectar con Kernel Scheduler (dispatch)");
     }
-    // TODO:
-    // El Scheduler usa el MISMO socket (fd_kernel_dispatch) para enviar interrupciones.
-    // Ver timerQuantum() en kernel_scheduler/src/main.c: usa socketCpu para enviar SCHED_INTERRUPCION_CPU.
-    // El hilo de interrupciones escucha en ese mismo socket, pero eso genera concurrencia con el
-    // ciclo principal. La solución es que el ciclo principal lea primero, y el hilo de interrupciones
-    // NO se lanza por separado — las interrupciones se leen dentro del ciclo principal.
     fd_kernel_interrupt = fd_kernel_dispatch;
 }
 
@@ -292,14 +286,6 @@ char* fetch(t_contexto* contexto) {
 }
 
 
-// TODO: Está desactivado, Si el kernel usa sockets separados, nos sirve. Si no, no
-// Hilo que escucha el socket de dispatch para recibir interrupciones del Scheduler.
-// El Scheduler envía: SCHED_INTERRUPCION_CPU (t_op_code) + PID (uint32_t) al expirar el quantum.
-// NOTA: Como el Scheduler usa el mismo socket para dispatch e interrupciones, este hilo
-// y el ciclo principal compiten por ese socket. Para CK2 esta función existe pero NO se
-// lanza como hilo separado — las interrupciones se detectan vía hay_interrupcion() que
-// es chequeada al final de cada ciclo. Si el grupo define un socket separado para
-// interrupciones, este hilo sí se puede activar (descomentar en main.c).
 void* hilo_escucha_interrupciones(void* arg) {
     int socket_interrupt = *(int*)arg;
 

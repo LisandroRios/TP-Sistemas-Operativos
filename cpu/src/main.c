@@ -23,15 +23,6 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    // TODO:
-    // ── Nota sobre interrupciones ───────────────────────────────────────────
-    // El Scheduler usa el MISMO socket (fd_kernel_dispatch) para dispatch e interrupciones.
-    // El check se hace al final de cada ciclo via hay_interrupcion() + mutex.
-    // Si el grupo decide sockets separados, descomentar:
-    /*pthread_t thread_interrupt;
-    pthread_create(&thread_interrupt, NULL, hilo_escucha_interrupciones, &fd_kernel_interrupt);
-    pthread_detach(thread_interrupt);*/
-
     //recibo el proceso a ejecutar del scheduler.
     while (1) {
         log_info(logger_cpu, "CPU %s: esperando proceso del Kernel Scheduler...", cpu_id);
