@@ -6,6 +6,8 @@
 t_scheduler* scheduler = NULL;
 t_queue* cpuLibres = NULL;
 char* scriptPathInicial = NULL;
+char** algoritmoColas = NULL;
+int cantColas = 0;   
 pthread_mutex_t mutexDispatcher = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutexModulosIO = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutexCpuId = PTHREAD_MUTEX_INITIALIZER;
@@ -29,7 +31,22 @@ int main(int argc, char* argv[]) {
     char* ipKernelMemory         = config_get_string_value(config, "IP_KERNEL_MEMORY");
     char* puertoKernelMemory     = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
     algoritmoActual              = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
-    rrQuantum                    = config_get_int_value(config, "RR_QUANTUM");
+    rrQuantum                    = config_get_int_value(config, "RR_QUANTUM"); 
+    char* conDesalojoStr = config_get_string_value(config, "QUEUE_PREEMPTION");
+    bool conDesalojo = strcmp(conDesalojoStr, "TRUE") == 0;
+
+    if(strcmp(algoritmoActual, "CMN") == 0) {
+        algoritmoColas = config_get_array_value(config, "QUEUES_ALGORITHMS");
+        
+        while(algoritmoColas[cantColas] != NULL) {
+            cantColas++;
+        }
+    } else {
+        cantColas = 1;
+        algoritmoColas = malloc(sizeof(char*) * 2);
+        algoritmoColas[0] = algoritmoActual;
+        algoritmoColas[1] = NULL;
+    }
 
     logger = log_create("log.log", "ServidorScheduler", 1, log_level_from_string(nivelLog));
 
@@ -60,7 +77,7 @@ int main(int argc, char* argv[]) {
     args->socket_servidor = socketServidor;
     args->handler = manejarCliente;
 
-    inicializarScheduler(); 
+    inicializarScheduler(conDesalojo, cantColas, algoritmoColas); 
 
     // Creamos proceso principal
     t_pcb* procesoPrincipal = crearPcb(0, scriptPathInicial, PRIORIDAD_MAXIMA);
@@ -118,26 +135,38 @@ t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
 
 void admitirProceso(t_scheduler* scheduler, t_pcb* pcb) {
 
-    // Pasa inmediatamente a READY (sin ninguna limitación)
+    if(pcb->prioridad >= scheduler->cantColas) {
+        log_error(logger, "## (%d) Prioridad %d fuera de rango", pcb->pid, pcb->prioridad);
+        return;
+    } // Antes de ponerla en una cola debemos revisar si su nivel de prioridad esta contempla en las que debemos atender
+
+
     pcb->estado = READY;
     pthread_mutex_lock(&mutexDispatcher);
-    queue_push(scheduler->readyQueue, pcb);
+    queue_push(scheduler->readyQueues[pcb->prioridad], pcb);
     pthread_cond_signal(&condDispatcher);
     pthread_mutex_unlock(&mutexDispatcher);
     log_info(logger, "## (%i) Pasa del estado NEW al estado READY", pcb->pid);
 }
 
-void inicializarScheduler() {
-    scheduler = malloc(sizeof(t_scheduler));
-    scheduler->newQueue     = queue_create();
-    scheduler->readyQueue   = queue_create();
-    scheduler->blockQueue   = queue_create();
-    scheduler->listaMutex   = list_create();
-    scheduler->nextPid      = 0;
-    cpuLibres = queue_create();
-//  scheduler->modulosIO = list_create(); No la usamos nunca, a tener en cuenta 
-    listaPcbs = list_create();
 
+void inicializarScheduler(bool conDesalojo, int cantColas, char** algoritmoColas) {
+    scheduler = malloc(sizeof(t_scheduler));
+    scheduler->newQueue = queue_create();
+    scheduler->blockQueue = queue_create();
+    scheduler->listaMutex = list_create();
+    scheduler->nextPid = 0;
+    scheduler->cantColas = cantColas;
+    scheduler->algoritmoColas = algoritmoColas;
+    scheduler->desalojo = conDesalojo;
+
+    scheduler->readyQueues = malloc(sizeof(t_queue*) * cantColas);
+    for(int i = 0; i < cantColas; i++) {
+        scheduler->readyQueues[i] = queue_create();
+    }
+
+    cpuLibres = queue_create();
+    listaPcbs = list_create();
     listaIO = list_create();
 }
 
@@ -251,16 +280,33 @@ void* manejarConexionIO(int socketCliente) {
 
 }
 
+bool todasLasColasVacias() {
+    for(int i = 0; i < scheduler->cantColas; i++) {
+        if(!queue_is_empty(scheduler->readyQueues[i])) return false;
+    }
+    return true;
+}
+
 void* dispatcher(void* arg) {
     while(1) {
         
         pthread_mutex_lock(&mutexDispatcher);
 
-        while(queue_is_empty(scheduler->readyQueue) || queue_is_empty(cpuLibres)) {
+        while(queue_is_empty(cpuLibres) || todasLasColasVacias()) {
             pthread_cond_wait(&condDispatcher, &mutexDispatcher);
         }
+
+        int colaElegida = -1;
+        for(int i = 0; i < scheduler->cantColas; i++) {
+            if(!queue_is_empty(scheduler->readyQueues[i])) {
+                colaElegida = i;
+                break;
+            }
+        } // Elijo aca, si lo hago antes capaz se enlista una cola, y ejecutamos mal las prioridades o planificamos dos veces. Capaz es menos eficiente(???).
+
+         
         uint32_t* socketCpu = queue_pop(cpuLibres);
-        t_pcb* pcb = queue_pop(scheduler->readyQueue);
+        t_pcb* pcb = queue_pop(scheduler->readyQueues[colaElegida]);
         
         pthread_mutex_unlock(&mutexDispatcher);
 
@@ -272,7 +318,7 @@ void* dispatcher(void* arg) {
         enviar_operacion(*socketCpu, SCHED_DESPACHAR_PROCESO);
         send(*socketCpu, &pcb->pid, sizeof(uint32_t), 0);
 
-        if(strcmp(algoritmoActual, "RR") == 0) {
+        if(strcmp(scheduler->algoritmoColas[colaElegida], "RR") == 0) {
             t_args_timer* args = malloc(sizeof(t_args_timer));
             args->pid = pcb->pid;
             args->socketCpu = *socketCpu;  // el socket de esa CPU específica
@@ -282,9 +328,11 @@ void* dispatcher(void* arg) {
             pthread_detach(hiloTimer);
         }
 
+
     }
     return NULL;
 }
+
 
 void* timerQuantum(void* arg) {
     t_args_timer* args = (t_args_timer*)arg;
@@ -303,10 +351,10 @@ void* timerQuantum(void* arg) {
 
 void manejarDesalojo(int socketCliente) {
 //recibo pid y motivo
-uint32_t pid;
-uint8_t motivo;
-recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
-recv(socketCliente, &motivo, sizeof(uint8_t), MSG_WAITALL);
+    uint32_t pid;
+    uint8_t motivo;
+    recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+    recv(socketCliente, &motivo, sizeof(uint8_t), MSG_WAITALL);
 
     t_pcb* pcb = buscarPcb(pid);
 
@@ -316,7 +364,7 @@ recv(socketCliente, &motivo, sizeof(uint8_t), MSG_WAITALL);
             pcb->estado = READY;
             log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pid);
             pthread_mutex_lock(&mutexDispatcher);
-            queue_push(scheduler->readyQueue, pcb);
+            queue_push(scheduler->readyQueues[pcb->prioridad], pcb);
             pthread_cond_signal(&condDispatcher);
             pthread_mutex_unlock(&mutexDispatcher);
             break;
@@ -488,7 +536,7 @@ void manejarFinIO(int socketIO){
     log_info(logger, "## (%d) finalizó IO y pasa a READY / SUSP. READY", pid);
 
     pthread_mutex_lock(&mutexDispatcher);
-    queue_push(scheduler->readyQueue, pcb);
+    queue_push(scheduler->readyQueues[pcb->prioridad], pcb);
     pthread_cond_signal(&condDispatcher);
     pthread_mutex_unlock(&mutexDispatcher);
 
@@ -631,7 +679,7 @@ void unlockMutex(t_pcb* pcb, char* nombre) {
 
         siguiente->estado = READY;
         pthread_mutex_lock(&mutexDispatcher);
-        queue_push(scheduler->readyQueue, siguiente);
+        queue_push(scheduler->readyQueues[siguiente->prioridad], siguiente);
         pthread_cond_signal(&condDispatcher);
         pthread_mutex_unlock(&mutexDispatcher);
     }

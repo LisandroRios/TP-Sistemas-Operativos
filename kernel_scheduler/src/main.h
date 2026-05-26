@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include <utils/utils.h>
 
+#include <stdbool.h>
+
 #define PRIORIDAD_MAXIMA 0
 
 extern t_queue* cpuLibres; // Cola de procesos listos para ejecutar en CPU
@@ -30,13 +32,25 @@ typedef struct {
     uint32_t dirLogica; //direccion para kernelMemory
 } t_pcb;
 
-typedef struct {
-    t_queue* newQueue;
-    t_queue* readyQueue;   // FIFO o RR en CP2
-    t_queue* blockQueue;   // esperando IO
-    t_list*  listaMutex;    // lista de t_mutex*
-    t_list*  modulosIO;    // modulosIO conectados
-    int      nextPid;      // contador para asignar PIDs
+// typedef struct {
+//     t_queue* newQueue;
+//     t_queue* readyQueue;   // FIFO o RR en CP2
+//     t_queue* blockQueue;   // esperando IO
+//     t_list*  listaMutex;    // lista de t_mutex*
+//     t_list*  modulosIO;    // modulosIO conectados
+//     int      nextPid;      // contador para asignar PIDs
+// } t_scheduler;
+
+typedef struct { // Necesitamos manejar varias colas, generamos un array de punteros, nos manejamos usando aritmetica de punteros???
+    t_queue*  newQueue;
+    t_queue** readyQueues;    // array de colas, una por prioridad
+    int cantColas;      // cuántas colas hay (1 para FIFO/RR, N para CMN)
+    char** algoritmoColas; // ["FIFO", "RR", "RR", "FIFO"]
+    bool desalojo;
+    t_queue*  blockQueue;
+    t_list*   listaMutex;
+    t_list*   modulosIO;
+    int       nextPid;
 } t_scheduler;
 
 extern t_scheduler* scheduler;
@@ -72,7 +86,7 @@ t_pcb* buscarPcb(uint32_t pid);
 
 t_modulo_io* buscarModulo(t_op_code tipo);
 void admitirProceso(t_scheduler* scheduler, t_pcb* pcb);
-void inicializarScheduler();
+void inicializarScheduler(bool conDesalojo, int cantColas, char** algoritmoColas);
 void manejarInitProc(int sockerCliente);
 void* manejarCliente(void* arg);
 void* timerQuantum(void* arg);
@@ -89,5 +103,6 @@ void crearMutex(char* nombre);
 void lockMutex(t_pcb* pcb, char* nombre);
 void unlockMutex(t_pcb* pcb, char* nombre);
 t_mutex* buscarMutex(char* nombre);
+bool todasLasColasVacias();
 
 #endif
