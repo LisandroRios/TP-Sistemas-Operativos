@@ -8,15 +8,30 @@
 
 #define PRIORIDAD_MAXIMA 0
 
-extern t_queue* cpuLibres; // Cola de procesos listos para ejecutar en CPU
+// Cola de procesos listos para ejecutar en CPU
 extern pthread_mutex_t mutexDispatcher;
 extern pthread_mutex_t mutexCpuId;
 extern pthread_mutex_t mutexIOId;
 extern pthread_mutex_t mutexModulosIO;
+extern pthread_mutex_t mutexCpusEjecutando;
+
+
 extern pthread_cond_t condDispatcher;
+
+
 extern pthread_t hiloDispatcher;
+
+
+
 extern t_list* listaPcbs;
+extern t_queue* cpuLibres;
 extern int socketKernelMemory;
+extern t_list* cpusEjecutando;
+extern t_list* listaIO;
+extern char* algoritmoActual;
+extern int rrQuantum;
+
+
 
 typedef enum{
     NEW, READY,EXEC, BLOCK, SUSPBLOCK, SUSPREADY, EXIT 
@@ -80,6 +95,11 @@ typedef struct {
     t_queue* colaEspera; // procesos esperando este mutex
 } t_mutex;
 
+typedef struct {
+    int socket;
+    t_pcb* pcb;
+} t_cpu_ejecutando;
+
 
 t_pcb* crearPcb(int pid, char* scriptPath, int priority);
 t_pcb* buscarPcb(uint32_t pid);
@@ -104,5 +124,6 @@ void lockMutex(t_pcb* pcb, char* nombre);
 void unlockMutex(t_pcb* pcb, char* nombre);
 t_mutex* buscarMutex(char* nombre);
 bool todasLasColasVacias();
+void encolarEnReady(t_pcb* pcb);
 
 #endif
