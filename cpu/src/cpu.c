@@ -172,7 +172,7 @@ void ciclo_de_instruccion(t_contexto* contexto) {
             pthread_mutex_lock(&mutex_interrupcion);
             interrupcion_pendiente = false;
             pthread_mutex_unlock(&mutex_interrupcion);
-            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, NULL);
+            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, motivo_interrupcion_pendiente, NULL);
             proceso_activo = false;
         }
 
@@ -224,10 +224,10 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
 
 // TODO: preguntar si el kernel recibe esto tal cual como lo paso acá (con las partes[i])
 // Devuelve el proceso al Kernel en caso de desalojo/interrupcion.
-void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes) {
+void devolver_al_kernel(t_contexto* contexto, t_op_code op ,uint32_t motivo, char** partes) {
     // Guarda el contexto (registros) en Kernel Memory (CPU_GUARDAR_CONTEXTO)
     enviar_operacion(fd_memoria, CPU_GUARDAR_CONTEXTO);
-    send(fd_memoria, &(contexto->pid), sizeof(int), 0);
+    send(fd_memoria, &(contexto->pid), sizeof(uint32_t), 0);
     // KM espera: enviar_buffer → primero tamaño, luego los datos
     enviar_buffer(fd_memoria, &(contexto->registros), sizeof(t_registros));
 
@@ -238,8 +238,12 @@ void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes) {
     }
 
     // Notifica al Kernel Scheduler el motivo del desalojo
-    enviar_operacion(fd_kernel_dispatch, motivo);
-    send(fd_kernel_dispatch, &(contexto->pid), sizeof(int), 0);
+    enviar_operacion(fd_kernel_dispatch, op);
+    send(fd_kernel_dispatch, &(contexto->pid), sizeof(uint32_t), 0);
+
+    if (op == CPU_PROCESO_DESALOJADO) {
+        send(fd_kernel_dispatch, &motivo, sizeof(uint32_t), 0);
+    }
 
     // Si hay parámetros de syscall, enviarlos (e.g. nombre del mutex, tiempo de sleep, etc.)
     // partes[0] es el nombre de la instrucción, partes[1..n] son los argumentos
@@ -300,10 +304,13 @@ void* hilo_escucha_interrupciones(void* arg) {
         if (cod_op == SCHED_INTERRUPCION_CPU) {
             // El scheduler también envía el PID al que va dirigida la interrupción
             uint32_t pid_interrumpido;
+            uint32_t motivo;
             recv(socket_interrupt, &pid_interrumpido, sizeof(uint32_t), MSG_WAITALL);
+            recv(socket_interrupt, &motivo, sizeof(uint32_t), MSG_WAITALL);
 
             pthread_mutex_lock(&mutex_interrupcion);
             interrupcion_pendiente = true;
+            motivo_interrupcion_pendiente = motivo;
             pthread_mutex_unlock(&mutex_interrupcion);
 
             log_info(logger_cpu, "## Interrupción recibida para PID: %d", pid_interrumpido);

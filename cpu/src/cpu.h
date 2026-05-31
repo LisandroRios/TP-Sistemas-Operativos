@@ -48,6 +48,7 @@ extern int fd_kernel_interrupt;
 extern t_list* lista_memory_sticks;
 extern pthread_mutex_t mutex_memory_sticks;
 extern int tam_max_segmento;
+extern uint32_t motivo_interrupcion_pendiente;
 
 //----------------------- FUNCIONES ---------------------------
 
