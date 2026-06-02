@@ -26,13 +26,14 @@ void inicializarScheduler(bool conDesalojo, int cantColas, char** algoritmoColas
 
 t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
     t_pcb* pcb = malloc(sizeof(t_pcb));
-    pcb->pid              = pid;
-    pcb->estado           = NEW;
-    pcb->scriptPath       = strdup(scriptPath);
-    pcb->prioridad        = priority;
-    pcb->blockedBy        = NULL;
-    pcb->mutexHolding     = NULL;
-    pcb->dirLogica        = 0;
+    pcb->pid               = pid;
+    pcb->estado            = NEW;
+    pcb->scriptPath        = strdup(scriptPath);
+    pcb->prioridad         = priority;
+    pcb->prioridadTemporal = -1;
+    pcb->blockedBy         = NULL;
+    pcb->mutexHolding      = NULL;
+    pcb->dirLogica         = 0;
 
     list_add(listaPcbs, pcb);
     

@@ -42,6 +42,7 @@ typedef struct {
     estadoProceso estado;
     char* scriptPath; //instrucciones a ejecutar
     int prioridad;
+    int prioridadTemporal;  // -1 si no tiene herencia activa
     char* blockedBy; // porque esta bloqueado "SLEEP", "STDIN", "STDOUT", nombre del mutex "MUTEX_1", NULL si no está bloqueado
     char* mutexHolding; // mutex que tiene tomado, NULL si no tiene ninguno
     uint32_t dirLogica; //direccion para kernelMemory
@@ -92,7 +93,7 @@ typedef struct {
 typedef struct {
     char*    nombre;
     uint32_t ownerPid;   // PID que lo tiene tomado, -1 si libre
-    t_queue* colaEspera; // procesos esperando este mutex
+    t_list* colaEspera; // procesos esperando este mutex
 } t_mutex;
 
 typedef struct {
