@@ -86,6 +86,7 @@ typedef enum {
     MOTIVO_FIN_QUANTUM,
     MOTIVO_EXIT,
     MOTIVO_SEG_FAULT,
+    MOTIVO_PRIORIDAD
 } t_motivo_desalojo;
 
 
