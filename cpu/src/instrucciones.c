@@ -17,9 +17,9 @@ t_instruccion_code string_to_enum(char* nombre) {
     if (strcmp(nombre, "JNZ") == 0) return JNZ;
     if (strcmp(nombre, "COPY_MEM") == 0) return COPY_MEM;
     //syscalls
-    if (strcmp(nombre, "MUTEX_CREATE") == 0) return MUTEX_CREATE;
-    if (strcmp(nombre, "MUTEX_LOCK") == 0) return MUTEX_LOCK;
-    if (strcmp(nombre, "MUTEX_UNLOCK") == 0) return MUTEX_UNLOCK;
+    if (strcmp(nombre, "MUTEX_CREATE") == 0) return MUTEX_CREATE_INS;
+    if (strcmp(nombre, "MUTEX_LOCK") == 0) return MUTEX_LOCK_INS;
+    if (strcmp(nombre, "MUTEX_UNLOCK") == 0) return MUTEX_UNLOCK_INS;
     if (strcmp(nombre, "MEM_ALLOC") == 0) return MEM_ALLOC;
     if (strcmp(nombre, "MEM_FREE") == 0) return MEM_FREE;
     if (strcmp(nombre, "SLEEP") == 0) return SLEEP;
@@ -286,10 +286,10 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
 }
 
 // Syscalls
-void gestionar_syscalls(t_contexto* contexto, t_op_code motivo, char** partes) {
+void gestionar_syscalls(t_contexto* contexto, t_op_code motivo_op, char** partes) {
     // no se resuelven en CPU.
     // incrementar PC antes de devolver el contexto, así el Kernel sabe de dónde reanudar
     contexto->registros.PC++;
     log_info(logger_cpu, "PID: %d - Salida por Syscall: %s", contexto->pid, partes[0]);
-    devolver_al_kernel(contexto, motivo, partes);
+    devolver_al_kernel(contexto, motivo_op, MOTIVO_EXIT, partes);
 }

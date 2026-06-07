@@ -15,6 +15,7 @@ t_list* lista_memory_sticks;
 pthread_mutex_t mutex_memory_sticks;
 bool interrupcion_pendiente = false;
 pthread_mutex_t mutex_interrupcion = PTHREAD_MUTEX_INITIALIZER;
+uint32_t motivo_interrupcion_pendiente = 0;
 
 
 void inicializar_cpu(char* config_path, char* id) {
@@ -136,7 +137,7 @@ void ciclo_de_instruccion(t_contexto* contexto) {
         char params[256] = "";
         for (int i = 1; partes[i] != NULL; i++) {
             if (i > 1) strcat(params, " ");
-            string_from_format(params, partes[i]);
+            strcat(params, partes[i]); // si da problemas, volvemos al string_from_format
         }
         log_info(logger_cpu, "## PID: %d - Ejecutando: %s - %s",
                  contexto->pid, partes[0], params);
@@ -202,9 +203,9 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
         case COPY_MEM: *seg_fault = ejecutar_copy_mem(partes[1], contexto); break;
 
         // Syscalls -> desalojan la CPU (el PC ya fue incrementado dentro de gestionar_syscalls)
-        case MUTEX_CREATE_CPU:
-        case MUTEX_LOCK_CPU:
-        case MUTEX_UNLOCK_CPU:
+        case MUTEX_CREATE_INS:
+        case MUTEX_LOCK_INS:
+        case MUTEX_UNLOCK_INS:
         case MEM_ALLOC:
         case MEM_FREE:
         case SLEEP:
@@ -228,7 +229,7 @@ void devolver_al_kernel(t_contexto* contexto, t_op_code op ,uint32_t motivo, cha
     // Guarda el contexto (registros) en Kernel Memory (CPU_GUARDAR_CONTEXTO)
     enviar_operacion(fd_memoria, CPU_GUARDAR_CONTEXTO);
     send(fd_memoria, &(contexto->pid), sizeof(uint32_t), 0);
-    // KM espera: enviar_buffer → primero tamaño, luego los datos
+    // KM espera: enviar_buffer -> primero tamaño, luego los datos
     enviar_buffer(fd_memoria, &(contexto->registros), sizeof(t_registros));
 
     // Esperar confirmación de KM (RESP_OK)

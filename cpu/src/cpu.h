@@ -23,10 +23,10 @@ typedef enum {
     SUB,
     JNZ,
     COPY_MEM,
-    //syscalls
-    MUTEX_CREATE_CPU,
-    MUTEX_LOCK_CPU,
-    MUTEX_UNLOCK_CPU,
+    // Syscalls de mutex (enum propio de instrucciones, independiente de t_mutex_code)
+    MUTEX_CREATE_INS,
+    MUTEX_LOCK_INS,
+    MUTEX_UNLOCK_INS,
     MEM_ALLOC,
     MEM_FREE,
     SLEEP,
@@ -60,14 +60,13 @@ t_op_code recibir_opcode_km();
 void ciclo_de_instruccion(t_contexto* contexto);
 char* fetch(t_contexto* contexto);
 void* obtener_puntero_a_registro(t_contexto* contexto, char* nombre_registro);
-void execute_con_resultado(t_instruccion_code codigo, char** partes, t_contexto* contexto, bool* modifico_pc, bool* seg_fault);
-void checkInterrupt(t_contexto* contexto);
-void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes);
+void devolver_al_kernel(t_contexto* contexto, t_op_code motivo_op, uint32_t motivo, char** partes);
 bool hay_interrupcion();
 t_instruccion_code string_to_enum(char* nombre);
 bool es_registro_8bit(char* reg);
 uint32_t traducir_direccion(uint32_t direccion_logica, uint32_t tamaño_operacion, t_contexto* contexto, bool* seg_fault_out);
 void* hilo_escucha_interrupciones(void* arg);
+void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto, bool* modifico_pc, bool* seg_fault);
 
 
 #endif
