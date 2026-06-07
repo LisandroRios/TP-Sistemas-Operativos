@@ -106,34 +106,33 @@ t_op_code recibir_opcode_km() {
 // ------------------------------------------------------------------
 // ----------------------| CICLO DE INSTRUCCIÓN |--------------------
 // ------------------------------------------------------------------
-// TODO: me gustaría que mejorar (o meter de manera mas eficiente) el destroy y free. Se repiten demasiado
 void ciclo_de_instruccion(t_contexto* contexto) {
     bool proceso_activo = true;
 
     while (proceso_activo) {
+        char* instruccion_raw = NULL;
+        char** partes = NULL;
+
         // 1) FETCH
-        char* instruccion_raw = fetch(contexto);
+        instruccion_raw = fetch(contexto);
         if (instruccion_raw == NULL || instruccion_raw[0] == '\0') {
-            // Instrucción vacía = el archivo de instrucciones se acabó sin EXIT explícito
             log_error(logger_cpu, "PID: %d - No se pudo obtener instrucción (fin de archivo o error). Finalizando.",
                       contexto->pid);
-            free(instruccion_raw);
-            break;
+            proceso_activo = false;
+            goto cleanup; 
         }
 
         // 2) PARSE
-        char** partes = string_split(instruccion_raw, " ");
+        partes = string_split(instruccion_raw, " ");
         t_instruccion_code codigo = string_to_enum(partes[0]);
         if (codigo == OP_ERROR) {
             log_error(logger_cpu, "PID: %d - Instrucción desconocida: %s. Finalizando.",
                       contexto->pid, partes[0]);
-            string_array_destroy(partes);
-            free(instruccion_raw);
-            break;
+            proceso_activo = false;
+            goto cleanup;
         }
 
-        // TODO: Log obligatorio del enunciado - Está bien usado el string_from_format?
-        // "## PID: <PID> - Ejecutando: <INSTRUCCION> - <PARAMETROS>"
+        // Log obligatorio del enunciado: "## PID: <PID> - Ejecutando: <INSTRUCCION> - <PARAMETROS>"
         char params[256] = "";
         for (int i = 1; partes[i] != NULL; i++) {
             if (i > 1) strcat(params, " ");
@@ -149,9 +148,7 @@ void ciclo_de_instruccion(t_contexto* contexto) {
 
         if (seg_fault) { //valido q no sea segfault
             proceso_activo = false;
-            string_array_destroy(partes);
-            free(instruccion_raw);
-            break;
+            goto cleanup;
         }
 
         // Incrementar PC (si no fue modificado por la instruccion)
@@ -162,9 +159,7 @@ void ciclo_de_instruccion(t_contexto* contexto) {
         // Si fue EXIT, el proceso terminó
         if (codigo == EXIT) {
             proceso_activo = false;
-            string_array_destroy(partes);
-            free(instruccion_raw);
-            break;
+            goto cleanup;
         }
 
         // 4) CHECK INTERRUPT
@@ -177,7 +172,7 @@ void ciclo_de_instruccion(t_contexto* contexto) {
             proceso_activo = false;
         }
 
-        // Limpieza de la iteración
+    cleanup:
         string_array_destroy(partes);
         free(instruccion_raw);
     }
