@@ -10,19 +10,19 @@
 extern t_list* lista_cpus;
 extern t_list* lista_memory_sticks;
 extern t_list* lista_procesos;
-extern t_list* lista_huecos_libres; // NUEVO: Administra el espacio libre
+extern t_list* lista_huecos_libres; // Administra el espacio libre
 
 extern pthread_mutex_t mutex_cpus;
 extern pthread_mutex_t mutex_procesos;
 extern pthread_mutex_t mutex_memory_sticks;
-extern pthread_mutex_t mutex_memoria; // NUEVO: Protege las lecturas/escrituras y la tabla
+extern pthread_mutex_t mutex_memoria; // Protege las lecturas/escrituras y la tabla
 
 extern char* scripts_basepath;
 extern int instruction_delay;
-extern int segment_max_size;      // NUEVO
-extern char* allocation_strategy; // NUEVO: FIRST, BEST o WORST
-extern int compaction_delay;      // NUEVO
-extern uint32_t memoria_total_sistema; // NUEVO: Crece cuando se conectan Memory Sticks
+extern int segment_max_size;      
+extern char* allocation_strategy; // BEST o WORST
+extern int compaction_delay;      
+extern uint32_t memoria_total_sistema; // Crece cuando se conectan Memory Sticks
 
 // ─── ESTRUCTURAS ───────────────────────────────────────────────────────────
 
@@ -32,20 +32,29 @@ typedef struct {
     uint32_t tamaño;
 } t_hueco;
 
-// Actualizado: Ahora tiene la tabla de segmentos
+// NUEVO: Le enseñamos a Kernel Memory qué es un segmento
+// Esta en el cpu.h pero lo vuelvo a poner aca
+typedef struct {
+    int id;
+    uint32_t base;
+    uint32_t tamaño;
+} t_segmento;
+
+// Proceso (ahora con la tabla de segmentos)
 typedef struct {
     uint32_t pid;  
     char** instrucciones; 
     int total_instrucciones;
     t_registros registros; 
-    t_list* tabla_segmentos; // NUEVO: t_segmento está definido en utils.h (o cpu.h)
+    t_list* tabla_segmentos; 
 } t_proceso;
 
+// Info de Memory Sticks conectados
 typedef struct {
     char* ip;
     char* puerto;
-    int socket_fd;       // NUEVO: Necesitamos el socket guardado para mandarle las lecturas!
-    uint32_t base_fisica; // NUEVO: Dónde arranca este MS en la memoria global
+    int socket_fd;       
+    uint32_t base_fisica; 
     uint32_t tamaño;
 } t_info_memory_stick;
 
@@ -55,5 +64,22 @@ void registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamañ
 bool crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño);
 void eliminar_segmento(t_proceso* proceso, int id_segmento);
 void compactar_memoria();
+
+// ─── FUNCIONES DE OTROS MÓDULOS ────────────────────────────────────────────
+
+// main.c
+void* handler_cliente(void* arg);
+void notificar_nuevo_memory_stick(char* ip, char* puerto);
+
+// procesos.c
+t_proceso* crear_proceso(uint32_t pid, char* script_path);
+t_proceso* buscar_proceso(uint32_t pid);
+void finalizar_proceso(uint32_t pid);
+
+// cpu.c
+void atender_cpu(int socket);
+
+// scheduler.c
+void atender_scheduler(int socket);
 
 #endif

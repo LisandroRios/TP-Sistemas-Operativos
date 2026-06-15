@@ -1,34 +1,54 @@
 #include <utils/utils.h>
 #include "kernel_memory.h"
 
+// ─── DEFINICIÓN DE VARIABLES GLOBALES Viejas y Nuevas ──────────
 t_list* lista_cpus;
 t_list* lista_memory_sticks;
 t_list* lista_procesos;
+t_list* lista_huecos_libres; // NUEVA
 
 pthread_mutex_t mutex_cpus;
 pthread_mutex_t mutex_procesos;
 pthread_mutex_t mutex_memory_sticks;
+pthread_mutex_t mutex_memoria; // NUEVA
 
 char* scripts_basepath;
 int instruction_delay;
+int segment_max_size;          // NUEVA
+char* allocation_strategy;     // NUEVA
+int compaction_delay;          // NUEVA
+uint32_t memoria_total_sistema;// NUEVA
+
 
 int main(int argc, char* argv[]) {
     
+    // 1. Inicialización de listas y mutex
     lista_cpus = list_create();
     lista_memory_sticks = list_create();
     lista_procesos = list_create();                   
+    
     pthread_mutex_init(&mutex_cpus, NULL);
     pthread_mutex_init(&mutex_procesos, NULL);
     pthread_mutex_init(&mutex_memory_sticks, NULL);
+    pthread_mutex_init(&mutex_memoria, NULL); // NUEVA
     
+    // 2. Lectura del archivo de configuración
     t_config* config = config_create(argv[1]);
 
     char* nivelLog      = config_get_string_value(config, "LOG_LEVEL");
     char* puertoEscucha = config_get_string_value(config, "PUERTO_ESCUCHA");
     scripts_basepath    = config_get_string_value(config, "SCRIPTS_BASEPATH");
     instruction_delay   = config_get_int_value(config, "INSTRUCTION_DELAY");
+    
+    // NUEVAS LECTURAS
+    segment_max_size    = config_get_int_value(config, "SEGMENT_MAX_SIZE");
+    allocation_strategy = strdup(config_get_string_value(config, "ALLOCATION_STRATEGY"));
+    compaction_delay    = config_get_int_value(config, "COMPACTION_DELAY");
 
     logger = log_create("log.log", "Memory", 1, log_level_from_string(nivelLog));
+
+    // 3. Inicializar las estructuras de memoria vacías antes de arrancar el server
+    inicializar_estructuras_memoria();
 
     int socketMemory = iniciar_servidor(puertoEscucha);
     if (socketMemory < 0) {
