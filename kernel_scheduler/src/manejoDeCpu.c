@@ -81,22 +81,32 @@ void manejarDesalojo(int socketCliente) {
             break;
 
         case MOTIVO_EXIT:
-            pcb->estado = EXIT;
-            log_info(logger, "## (%d) Pasa del estado EXEC al estado EXIT", pid);
-            log_info(logger, "## (%d) finalizó su ejecución con motivo de EXIT", pid);
+            finalizarProceso(pcb, "EXIT");
             break;
 
         case MOTIVO_SEG_FAULT:
-            pcb->estado = EXIT;
-            log_info(logger, "## (%d) Pasa del estado EXEC al estado EXIT", pid);
-            log_info(logger, "## (%d) finalizó su ejecución con motivo de SEG_FAULT", pid);
+            finalizarProceso(pcb, "SEG_FAULT");
             break;
 
         case MOTIVO_PRIORIDAD: // tenemos que definirlo para cuando nos llega que fue desalojado porque habia un proceso de mas prioridad.
             log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pid);
             encolarEnReady(pcb); // Lo volvemos a meter en READY
             break;
+        case MOTIVO_COMPACTACION:
+            log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pid);
+            encolarAlPrincipioDeReady(pcb);
+            break;
     }
+
+    // sin importar el motivo: si estamos compactando decrementamos el contador
+    pthread_mutex_lock(&mutexCompactacion);
+    if(compactando) {
+        cpusPendientesDesalojo--;
+        if(cpusPendientesDesalojo == 0) {
+            enviar_operacion(socketKernelMemory, RESP_OK);
+        }
+    }
+    pthread_mutex_unlock(&mutexCompactacion);
 }
 
 void manejarInitProc(int socketCliente) {
@@ -118,6 +128,26 @@ void manejarInitProc(int socketCliente) {
     admitirProceso(scheduler, nuevoPcb);
 
     free(scriptPath);
+}
+
+void finalizarProceso(t_pcb* pcb, char* motivoTexto) {
+    pcb->estado = EXIT;
+    log_info(logger, "## (%d) Pasa del estado EXEC al estado EXIT", pcb->pid);
+    log_info(logger, "## (%d) finalizó su ejecución con motivo de %s", pcb->pid, motivoTexto);
+
+    if(pcb->mutexHolding != NULL) {
+        unlockMutex(pcb, pcb->mutexHolding);
+    }
+
+    enviar_operacion(socketKernelMemory, SCHED_FINALIZAR_PROCESO);
+    send(socketKernelMemory, &pcb->pid, sizeof(uint32_t), 0);
+
+    eliminarPcb(pcb->pid);
+
+    free(pcb->scriptPath);
+    if(pcb->blockedBy != NULL) free(pcb->blockedBy);
+    if(pcb->mutexHolding != NULL) free(pcb->mutexHolding);
+    free(pcb);
 }
 
 void manejarSyscallIO(int socketCliente) {

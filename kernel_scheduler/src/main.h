@@ -14,15 +14,15 @@ extern pthread_mutex_t mutexCpuId;
 extern pthread_mutex_t mutexIOId;
 extern pthread_mutex_t mutexModulosIO;
 extern pthread_mutex_t mutexCpusEjecutando;
-
+extern pthread_mutex_t mutexCompactacion;
+extern pthread_mutex_t mutexListaPcbs;
 
 extern pthread_cond_t condDispatcher;
 
-
 extern pthread_t hiloDispatcher;
 
-
-
+extern bool compactando;
+extern int cpusPendientesDesalojo;
 extern t_list* listaPcbs;
 extern t_queue* cpuLibres;
 extern int socketKernelMemory;

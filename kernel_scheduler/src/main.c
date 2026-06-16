@@ -9,6 +9,7 @@
 #include "manejoDeIO.h"
 #include "planificador.h"
 #include "semaforos.h"
+#include "manejoDeKM.h"
 
 // --------- VARIABLES GLOBALES ------------
 
@@ -24,6 +25,10 @@ pthread_mutex_t mutexCpuId = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t mutexIOId = PTHREAD_MUTEX_INITIALIZER;
 pthread_cond_t  condDispatcher = PTHREAD_COND_INITIALIZER;
 pthread_mutex_t mutexCpusEjecutando = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutexCompactacion = PTHREAD_MUTEX_INITIALIZER;
+pthread_mutex_t mutexListaPcbs = PTHREAD_MUTEX_INITIALIZER;
+bool compactando = false;
+int cpusPendientesDesalojo = 0;
 int socketKernelMemory = -1;
 char* algoritmoActual;
 int rrQuantum;
@@ -105,6 +110,11 @@ int main(int argc, char* argv[]) {
         return -1;
     }
     log_info(logger, "## Conectado a Kernel Memory");
+
+    // Lanzamos el hilo que escucha mensajes de Kernel Memory
+    pthread_t hiloKM;
+    pthread_create(&hiloKM, NULL, escucharKernelMemory, NULL);
+    pthread_detach(hiloKM);
 
     // Levantar el servidor para CPUs e IO
     int socketServidor = iniciar_servidor(puertoEscucha);

@@ -35,7 +35,9 @@ t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
     pcb->mutexHolding      = NULL;
     pcb->dirLogica         = 0;
 
+    pthread_mutex_lock(&mutexListaPcbs);
     list_add(listaPcbs, pcb);
+    pthread_mutex_unlock(&mutexListaPcbs);
     
     log_info(logger, "## (%i) Se crea el proceso - Estado: NEW", pid);
     return pcb;
@@ -74,6 +76,27 @@ void encolarEnReady(t_pcb* pcb) {
     }
 }
 
+void encolarAlPrincipioDeReady(t_pcb* pcb) {
+    pcb->estado = READY;
+    
+    pthread_mutex_lock(&mutexDispatcher);
+    
+    t_queue* colaOriginal = scheduler->readyQueues[pcb->prioridad];
+    t_queue* colaTemp = queue_create();
+    
+    queue_push(colaTemp, pcb); // el nuevo va primero
+    
+    while(!queue_is_empty(colaOriginal)) {
+        queue_push(colaTemp, queue_pop(colaOriginal));
+    }
+    
+    queue_destroy(colaOriginal);
+    scheduler->readyQueues[pcb->prioridad] = colaTemp;
+    
+    pthread_cond_signal(&condDispatcher);
+    pthread_mutex_unlock(&mutexDispatcher);
+}
+
 void admitirProceso(t_scheduler* scheduler, t_pcb* pcb) {
     if(pcb->prioridad >= scheduler->cantColas) {
         log_error(logger, "## (%d) Prioridad %d fuera de rango", pcb->pid, pcb->prioridad);
@@ -96,7 +119,7 @@ void* dispatcher(void* arg) {
         
         pthread_mutex_lock(&mutexDispatcher);
 
-        while(queue_is_empty(cpuLibres) || todasLasColasVacias()) {
+        while(queue_is_empty(cpuLibres) || todasLasColasVacias() || compactando) {
             pthread_cond_wait(&condDispatcher, &mutexDispatcher);
         }
 
@@ -159,9 +182,27 @@ void* timerQuantum(void* arg) {
 }
 
 t_pcb* buscarPcb(uint32_t pid) {
+    pthread_mutex_lock(&mutexListaPcbs);
+    t_pcb* resultado = NULL;
     for(int i = 0; i < list_size(listaPcbs); i++) {
         t_pcb* pcb = list_get(listaPcbs, i);
-        if(pcb->pid == pid) return pcb;
+        if(pcb->pid == pid) {
+            resultado = pcb;
+            break;
+        }
     }
-    return NULL;
+    pthread_mutex_unlock(&mutexListaPcbs);
+    return resultado;
+}
+
+void eliminarPcb(uint32_t pid) {
+    pthread_mutex_lock(&mutexListaPcbs);
+    for(int i = 0; i < list_size(listaPcbs); i++) {
+        t_pcb* pcb = list_get(listaPcbs, i);
+        if(pcb->pid == pid) {
+            list_remove(listaPcbs, i);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutexListaPcbs);
 }
