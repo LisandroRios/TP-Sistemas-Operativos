@@ -76,8 +76,10 @@ bool crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño) {
         pthread_mutex_unlock(&mutex_memoria);
         
         if (total_libre >= tamaño) {
-            log_info(logger, "PID: %d - Fragmentación externa detectada. Se requiere compactación.", proceso->pid);
-            // TODO: Acá usaremos el COMPACTION_DELAY
+            log_info(logger, "PID: %d - Fragmentación externa detectada. Iniciando compactación.", proceso->pid);
+            compactar_memoria();
+            // Intentar de nuevo después de compactar
+            return crear_segmento(proceso, id_segmento, tamaño);
         } else {
             log_error(logger, "PID: %d - Out of Memory. El sistema no cuenta con espacio suficiente.", proceso->pid);
         }
@@ -116,6 +118,76 @@ bool crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño) {
     // 3. Si no hay hueco, pero la suma de todos los huecos alcanza -> Compactar
     // 4. Achicar el hueco elegido, crear el t_segmento y agregarlo a proceso->tabla_segmentos
 
+static void consolidar_huecos() {
+    // Ordenar por base
+    for(int i = 0; i < list_size(lista_huecos_libres) - 1; i++) {
+        for(int j = i + 1; j < list_size(lista_huecos_libres); j++) {
+            t_hueco* a = list_get(lista_huecos_libres, i);
+            t_hueco* b = list_get(lista_huecos_libres, j);
+            if(a->base > b->base) {
+                void* temp = list_get(lista_huecos_libres, i);
+                list_replace(lista_huecos_libres, i, list_get(lista_huecos_libres, j));
+                list_replace(lista_huecos_libres, j, temp);
+            }
+        }
+    }
+
+    // Fusionar contiguos
+    int i = 0;
+    while(i < list_size(lista_huecos_libres) - 1) {
+        t_hueco* actual    = list_get(lista_huecos_libres, i);
+        t_hueco* siguiente = list_get(lista_huecos_libres, i + 1);
+
+        if(actual->base + actual->tamaño == siguiente->base) {
+            actual->tamaño += siguiente->tamaño;
+            list_remove(lista_huecos_libres, i + 1);
+            free(siguiente);
+        } else {
+            i++;
+        }
+    }
+}
+
+void compactar_memoria() {
+    // El mutex ya debe estar tomado por quien llama a esta función
+    
+    log_info(logger, "## Inicio de compactación");
+
+    // Simular delay de compactación
+    pthread_mutex_unlock(&mutex_memoria); // liberamos mientras dormimos
+    usleep(compaction_delay * 1000);
+    pthread_mutex_lock(&mutex_memoria);
+
+    // Reorganizar todos los segmentos al principio de la memoria
+    uint32_t base_actual = 0;
+
+    for(int i = 0; i < list_size(lista_procesos); i++) {
+        t_proceso* proceso = list_get(lista_procesos, i);
+        if(proceso->tabla_segmentos == NULL) continue;
+
+        for(int j = 0; j < list_size(proceso->tabla_segmentos); j++) {
+            t_segmento* seg = list_get(proceso->tabla_segmentos, j);
+            seg->base = base_actual;
+            base_actual += seg->tamaño;
+        }
+    }
+
+    // Reconstruir los huecos: un solo hueco grande al final
+    for(int i = 0; i < list_size(lista_huecos_libres); i++) {
+        free(list_get(lista_huecos_libres, i));
+    }
+    list_clean(lista_huecos_libres);
+
+    uint32_t espacio_libre = memoria_total_sistema - base_actual;
+    if(espacio_libre > 0) {
+        t_hueco* hueco_final = malloc(sizeof(t_hueco));
+        hueco_final->base   = base_actual;
+        hueco_final->tamaño = espacio_libre;
+        list_add(lista_huecos_libres, hueco_final);
+    }
+
+    log_info(logger, "## Fin de compactación");
+}
 
 // eliminar segmentos
 void eliminar_segmento(t_proceso* proceso, int id_segmento) {
@@ -151,7 +223,7 @@ void eliminar_segmento(t_proceso* proceso, int id_segmento) {
         free(segmento_a_borrar);
 
         // 5. Consolidación de huecos libres
-        // TODO: Ordenar la lista_huecos_libres por dirección base y fusionar los contiguos
+        consolidar_huecos();
 
     } else {
         log_error(logger, "Error: Segmento %d no encontrado en PID %d", id_segmento, proceso->pid);

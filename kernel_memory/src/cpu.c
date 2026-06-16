@@ -21,6 +21,11 @@ void atender_cpu(int socket) {
             recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
 
             t_proceso* proceso = buscar_proceso(pid);
+            if(proceso == NULL) {
+                t_op_code error = RESP_ERROR;
+                send(socket, &error, sizeof(t_op_code), 0);
+                break;
+            }
             log_info(logger, "## PID: %d - Contexto solicitado por CPU", pid);
 
             // Responder con el contexto (usamos op_code y send directo para no chocar con enviar_operacion)
@@ -28,7 +33,17 @@ void atender_cpu(int socket) {
             send(socket, &respuesta, sizeof(t_op_code), 0);
             enviar_buffer(socket, &(proceso->registros), sizeof(t_registros)); 
             
-            // La tabla de segmentos se enviaría aquí si la implementáramos
+            // Envio la tabla de segmentos
+
+            pthread_mutex_lock(&mutex_procesos);
+            int cant_segmentos = list_size(proceso->tabla_segmentos);
+            send(socket, &cant_segmentos, sizeof(int), 0);
+
+            for(int i = 0; i < cant_segmentos; i++) {
+                t_segmento* seg = list_get(proceso->tabla_segmentos, i);
+                send(socket, seg, sizeof(t_segmento), 0);
+            }
+            pthread_mutex_unlock(&mutex_procesos);
 
             break;
             
