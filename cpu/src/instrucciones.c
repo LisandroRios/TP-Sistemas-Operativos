@@ -130,10 +130,8 @@ bool ejecutar_jnz(char* registro, char* nueva_instruccion, t_contexto* contexto)
     return false; // si incrementa
 }
 
-
-// ─── Auxiliar: determinar qué Memory Stick tiene la dirección física ──────────
-// Por ahora: modelo simplificado con un único Memory Stick (índice 0 de la lista).
-// TODO (futuro): distribuir según rangos de dirección física cuando haya múltiples MSs.
+// Auxiliar: determinar qué Memory Stick tiene la dirección física 
+// TODO: ahora solo tenemos que ver cuando tengamos varios MS (se simplifica con la v1.1, pero todavía falta :))
 static int obtener_fd_memory_stick(uint32_t direccion_fisica) {
     (void)direccion_fisica; // se usará cuando haya múltiples MSs
 
