@@ -168,7 +168,8 @@ void ciclo_de_instruccion(t_contexto* contexto) {
             pthread_mutex_lock(&mutex_interrupcion);
             interrupcion_pendiente = false;
             pthread_mutex_unlock(&mutex_interrupcion);
-            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, motivo_interrupcion_pendiente, NULL);
+            //TODO: devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, motivo_interrupcion_pendiente, NULL);
+            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, MOTIVO_COMPACTACION, NULL)
             proceso_activo = false;
         }
 
