@@ -3,8 +3,30 @@
 #include <stdio.h>
 #include <unistd.h> 
 
+// Función modular para aislar la lógica de ruteo físico
+int obtener_socket_ms(uint32_t direccion_fisica, uint32_t* offset_interno) {
+    int socket_fd = -1;
+    pthread_mutex_lock(&mutex_memory_sticks);
+    
+    for (int i = 0; i < list_size(lista_memory_sticks); i++) {
+        t_info_memory_stick* ms = list_get(lista_memory_sticks, i);
+        
+        // Verificamos si la dirección física cae dentro del rango de este Memory Stick
+        if (direccion_fisica >= ms->base_fisica && direccion_fisica < (ms->base_fisica + ms->tamaño)) {
+            socket_fd = ms->socket_fd;
+            
+            // Calculamos la dirección relativa (desde 0) que espera recibir el Memory Stick
+            *offset_interno = direccion_fisica - ms->base_fisica; 
+            break;
+        }
+    }
+    
+    pthread_mutex_unlock(&mutex_memory_sticks);
+    return socket_fd;
+}
+
 void atender_cpu(int socket) {
-    t_op_code operacion; // <-- Cambiado a op_code (el enum grande de utils.h)
+    t_op_code operacion;
 
     while (1) {
         int bytes = recv(socket, &operacion, sizeof(t_op_code), 0);
@@ -28,115 +50,126 @@ void atender_cpu(int socket) {
             }
             log_info(logger, "## PID: %d - Contexto solicitado por CPU", pid);
 
-            // Responder con el contexto (usamos op_code y send directo para no chocar con enviar_operacion)
             t_op_code respuesta = MEM_RESPUESTA_CONTEXTO; 
             send(socket, &respuesta, sizeof(t_op_code), 0);
             enviar_buffer(socket, &(proceso->registros), sizeof(t_registros)); 
-            
-            // Envio la tabla de segmentos
-
-            pthread_mutex_lock(&mutex_procesos);
-            int cant_segmentos = list_size(proceso->tabla_segmentos);
-            send(socket, &cant_segmentos, sizeof(int), 0);
-
-            for(int i = 0; i < cant_segmentos; i++) {
-                t_segmento* seg = list_get(proceso->tabla_segmentos, i);
-                send(socket, seg, sizeof(t_segmento), 0);
-            }
-            pthread_mutex_unlock(&mutex_procesos);
-
-            break;
-            
-        }
-
-        case CPU_GUARDAR_CONTEXTO: {
-            uint32_t pid;
-            // 1. Recibimos el PID
-            recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
-
-            // 2. Recibimos el buffer con los registros empaquetados por la CPU
-            int size_buffer;
-            void* buffer = recibir_buffer(&size_buffer, socket);
-
-            // 3. Buscamos el proceso y actualizamos sus registros
-            t_proceso* proceso = buscar_proceso(pid);
-            if (proceso != NULL) {
-                pthread_mutex_lock(&mutex_procesos);
-                // Copiamos la data del buffer directamente a la estructura de registros
-                memcpy(&(proceso->registros), buffer, sizeof(t_registros));
-                pthread_mutex_unlock(&mutex_procesos);
-                log_info(logger, "## PID: %d - Contexto guardado correctamente", pid);
-            } else {
-                log_error(logger, "Error al guardar contexto: PID %d no encontrado", pid);
-            }
-
-            // 4. Liberamos el buffer temporal
-            free(buffer);
-
-            // 5. Respondemos a la CPU que ya lo guardamos
-            t_op_code respuesta = RESP_OK;
-            send(socket, &respuesta, sizeof(t_op_code), 0);
             break;
         }
-        
+
         case CPU_FETCH_INSTRUCCION: {
             uint32_t pid;
             uint32_t pc;
-            
             recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
             recv(socket, &pc, sizeof(uint32_t), MSG_WAITALL);
 
-            t_proceso* proceso = buscar_proceso(pid);
+            // Cumplimos con el retardo obligatorio del archivo de configuración
+            usleep(instruction_delay * 1000);
 
-            if (proceso == NULL || pc >= (uint32_t)proceso->total_instrucciones) {
-                log_error(logger, "## Fetch denegado: PID %d o PC %d fuera de rango", pid, pc);
-                t_op_code error_op = RESP_ERROR; 
-                send(socket, &error_op, sizeof(t_op_code), 0);
+            t_proceso* proceso = buscar_proceso(pid);
+            if(proceso == NULL || pc >= proceso->total_instrucciones) {
+                t_op_code error = RESP_ERROR;
+                send(socket, &error, sizeof(t_op_code), 0);
                 break;
             }
 
-            pthread_mutex_lock(&mutex_procesos);
             char* instruccion = proceso->instrucciones[pc];
-            pthread_mutex_unlock(&mutex_procesos);
+            log_info(logger, "## PID: %d - FETCH - Program Counter: %d - Instrucción: %s", pid, pc, instruccion);
 
-            usleep(instruction_delay * 1000);
-
-            log_info(logger, "## PID: %d - Obtener instrucción: %d - Instrucción: %s", pid, pc, instruccion);
-
-            // Usamos op_code y send directamente para no chocar con enviar_operacion
             t_op_code respuesta = MEM_RESPUESTA_INSTRUCCION; 
             send(socket, &respuesta, sizeof(t_op_code), 0);
             enviar_string(socket, instruccion); 
             break;
         }
 
+        // LECTURA REAL RUTEADA
         case CPU_MEM_LEER: {
             uint32_t pid;
             recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
 
             int size_buffer;
-            void* payload_descarte = recibir_buffer(&size_buffer, socket);
-            free(payload_descarte);
+            void* payload = recibir_buffer(&size_buffer, socket);
+            
+            // Desempaquetamos los parámetros que envió la CPU
+            uint32_t dir_fisica;
+            uint32_t tamaño_a_leer;
+            memcpy(&dir_fisica, payload, sizeof(uint32_t));
+            memcpy(&tamaño_a_leer, payload + sizeof(uint32_t), sizeof(uint32_t));
+            free(payload);
 
-            log_info(logger, "## PID: %d - Operacion de lectura (mock OK)", pid);
+            uint32_t offset_interno = 0;
+            int socket_ms = obtener_socket_ms(dir_fisica, &offset_interno);
 
-            t_op_code respuesta = RESP_OK; 
-            send(socket, &respuesta, sizeof(t_op_code), 0);
+            if (socket_ms != -1) {
+                // 1. Reenviamos la orden al MS correspondiente (Asegurate que MEM_LEER_MS exista en utils.h)
+                t_op_code op = MSTICK_LEER; 
+                send(socket_ms, &op, sizeof(t_op_code), 0);
+                send(socket_ms, &offset_interno, sizeof(uint32_t), 0);
+                send(socket_ms, &tamaño_a_leer, sizeof(uint32_t), 0);
+
+                // 2. Esperamos que el MS nos mande los datos reales
+                void* datos_leidos = malloc(tamaño_a_leer);
+                recv(socket_ms, datos_leidos, tamaño_a_leer, MSG_WAITALL);
+
+                log_info(logger, "## PID: %d - Acción: LEER - Dirección Física: %d - Tamaño: %d", pid, dir_fisica, tamaño_a_leer);
+
+                // 3. Redirigimos la data final hacia la CPU
+                t_op_code respuesta = RESP_OK; 
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+                enviar_buffer(socket, datos_leidos, tamaño_a_leer);
+                free(datos_leidos);
+            } else {
+                log_error(logger, "## PID: %d - Error: Dirección física %d fuera de los límites de los Memory Sticks", pid, dir_fisica);
+                t_op_code error = RESP_ERROR;
+                send(socket, &error, sizeof(t_op_code), 0);
+            }
             break;
         }
 
+        // ESCRITURA REAL RUTEADA
         case CPU_MEM_ESCRIBIR: {
             uint32_t pid;
             recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
 
             int size_buffer;
-            void* payload_descarte = recibir_buffer(&size_buffer, socket);
-            free(payload_descarte);
+            void* payload = recibir_buffer(&size_buffer, socket);
+            
+            // Desempaquetamos dirección, tamaño y los datos a escribir
+            uint32_t dir_fisica;
+            uint32_t tamaño_a_escribir;
+            memcpy(&dir_fisica, payload, sizeof(uint32_t));
+            memcpy(&tamaño_a_escribir, payload + sizeof(uint32_t), sizeof(uint32_t));
+            
+            void* datos_a_escribir = malloc(tamaño_a_escribir);
+            memcpy(datos_a_escribir, payload + (sizeof(uint32_t) * 2), tamaño_a_escribir);
+            free(payload);
 
-            log_info(logger, "## PID: %d - Operacion de escritura (mock OK)", pid);
+            uint32_t offset_interno = 0;
+            int socket_ms = obtener_socket_ms(dir_fisica, &offset_interno);
 
-            t_op_code respuesta = RESP_OK;
-            send(socket, &respuesta, sizeof(t_op_code), 0);
+            if (socket_ms != -1) {
+                // 1. Reenviamos la orden y la data al MS (Asegurate que MEM_ESCRIBIR_MS exista en utils.h)
+                t_op_code op = MSTICK_ESCRIBIR; 
+                send(socket_ms, &op, sizeof(t_op_code), 0);
+                send(socket_ms, &offset_interno, sizeof(uint32_t), 0);
+                send(socket_ms, &tamaño_a_escribir, sizeof(uint32_t), 0);
+                send(socket_ms, datos_a_escribir, tamaño_a_escribir, 0);
+
+                // 2. Esperamos el OK del Memory Stick
+                t_op_code respuesta_ms;
+                recv(socket_ms, &respuesta_ms, sizeof(t_op_code), MSG_WAITALL);
+
+                log_info(logger, "## PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Tamaño: %d", pid, dir_fisica, tamaño_a_escribir);
+
+                // 3. Le avisamos a la CPU que la escritura fue un éxito
+                t_op_code respuesta = RESP_OK; 
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+            } else {
+                log_error(logger, "## PID: %d - Error: Dirección física %d fuera de los límites de los Memory Sticks", pid, dir_fisica);
+                t_op_code error = RESP_ERROR;
+                send(socket, &error, sizeof(t_op_code), 0);
+            }
+            
+            free(datos_a_escribir);
             break;
         }
 
