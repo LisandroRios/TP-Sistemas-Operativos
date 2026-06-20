@@ -1,34 +1,55 @@
 #include <utils/utils.h>
 #include "kernel_memory.h"
 
+// ─── DEFINICIÓN DE VARIABLES GLOBALES Viejas y Nuevas ──────────
 t_list* lista_cpus;
 t_list* lista_memory_sticks;
 t_list* lista_procesos;
+t_list* lista_huecos_libres; // NUEVA
 
 pthread_mutex_t mutex_cpus;
 pthread_mutex_t mutex_procesos;
 pthread_mutex_t mutex_memory_sticks;
+pthread_mutex_t mutex_memoria; // NUEVA
 
 char* scripts_basepath;
 int instruction_delay;
+int segment_max_size;          // NUEVA
+char* allocation_strategy;     // NUEVA
+int compaction_delay;          // NUEVA
+uint32_t memoria_total_sistema;// NUEVA
+
 
 int main(int argc, char* argv[]) {
     
+    // 1. Inicialización de listas y mutex
     lista_cpus = list_create();
     lista_memory_sticks = list_create();
-    lista_procesos = list_create();                   
+    lista_procesos = list_create();     
+    lista_huecos_libres = list_create();              
+    
     pthread_mutex_init(&mutex_cpus, NULL);
     pthread_mutex_init(&mutex_procesos, NULL);
     pthread_mutex_init(&mutex_memory_sticks, NULL);
+    pthread_mutex_init(&mutex_memoria, NULL); // NUEVA
     
+    // 2. Lectura del archivo de configuración
     t_config* config = config_create(argv[1]);
 
     char* nivelLog      = config_get_string_value(config, "LOG_LEVEL");
     char* puertoEscucha = config_get_string_value(config, "PUERTO_ESCUCHA");
     scripts_basepath    = config_get_string_value(config, "SCRIPTS_BASEPATH");
     instruction_delay   = config_get_int_value(config, "INSTRUCTION_DELAY");
+    
+    // NUEVAS LECTURAS
+    segment_max_size    = config_get_int_value(config, "SEGMENT_MAX_SIZE");
+    allocation_strategy = strdup(config_get_string_value(config, "ALLOCATION_STRATEGY"));
+    compaction_delay    = config_get_int_value(config, "COMPACTION_DELAY");
 
     logger = log_create("log.log", "Memory", 1, log_level_from_string(nivelLog));
+
+    // 3. Inicializar las estructuras de memoria vacías antes de arrancar el server
+    inicializar_estructuras_memoria();
 
     int socketMemory = iniciar_servidor(puertoEscucha);
     if (socketMemory < 0) {
@@ -55,6 +76,17 @@ int main(int argc, char* argv[]) {
     return 0;
 }
 
+void notificar_nuevo_memory_stick(char* ip, char* puerto) {
+    pthread_mutex_lock(&mutex_cpus);
+    for(int i = 0; i < list_size(lista_cpus); i++) {
+        int* fd_cpu = list_get(lista_cpus, i);
+        enviar_operacion(*fd_cpu, NUEVO_MEMORY_STICK);
+        enviar_string(*fd_cpu, ip);
+        enviar_string(*fd_cpu, puerto);
+    }
+    pthread_mutex_unlock(&mutex_cpus);
+}
+
 void* handler_cliente(void* arg) {
     int socket = *(int*)arg; //casteamos a puntero a int y desreferenciamos para obtener valor del socket
     free(arg); //ya con el valor liberamos el malloc del main
@@ -71,28 +103,24 @@ void* handler_cliente(void* arg) {
 
             pthread_mutex_lock(&mutex_cpus);//mutex para la lista de cpus
             list_add(lista_cpus, fd_cpu);
-
+            pthread_mutex_unlock(&mutex_cpus);//libero el mutex
 
 
             // notificarle los memory sticks que ya existen
+            pthread_mutex_lock(&mutex_memory_sticks);
             for (int i = 0; i < list_size(lista_memory_sticks); i++) {
                 t_info_memory_stick* ms = list_get(lista_memory_sticks, i);
                 enviar_operacion(socket, NUEVO_MEMORY_STICK);
                 enviar_string(socket, ms->ip);
                 enviar_string(socket, ms->puerto);
             }
-            pthread_mutex_unlock(&mutex_cpus);//libero el mutex
+            pthread_mutex_unlock(&mutex_memory_sticks);
 
             atender_cpu(socket);  // ← acá el hilo se queda atendiendo
             // cuando atender_cpu retorna, la CPU se desconectó
             // sacar el fd de la lista
             return NULL;  // ← no ejecutar el HANDSHAKE_OK + close de abajo
-            /*
-            pthread_mutex_lock(&mutex_cpus);
-            list_remove_element(lista_cpus, fd_cpu);
-            pthread_mutex_unlock(&mutex_cpus);
-            free(fd_cpu);
-            return NULL;*/
+            
         };
             
         case HANDSHAKE_IO:
@@ -104,19 +132,11 @@ void* handler_cliente(void* arg) {
             int tamanio;
             recv(socket, &tamanio, sizeof(int), MSG_WAITALL);
             log_info(logger, "## Memory Stick de %d bytes Conectada", tamanio);
+            registrar_nuevo_memory_stick(socket, ip, puerto, tamanio);
+            notificar_nuevo_memory_stick(ip, puerto);
 
-
-            // guardar info
-            t_info_memory_stick* memoryStick  = malloc(sizeof(t_info_memory_stick));
-            memoryStick ->ip = strdup(ip);
-            memoryStick ->puerto = strdup(puerto);
-            pthread_mutex_lock(&mutex_memory_sticks);
-            list_add(lista_memory_sticks, memoryStick );
-            pthread_mutex_unlock(&mutex_memory_sticks);
-            //notificar_nuevo_memory_stick(ip, puerto);
             free(ip);
             free(puerto);
-            close(socket);
             return NULL;
         }
         case HANDSHAKE_SWAP:

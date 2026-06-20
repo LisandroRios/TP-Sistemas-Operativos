@@ -4,43 +4,77 @@
 #include <utils/utils.h>
 #include <commons/collections/list.h>
 #include <stdint.h>
+#include <math.h>
 
+// ─── VARIABLES GLOBALES ────────────────────────────────────────────────────
+extern t_list* lista_cpus;
+extern t_list* lista_memory_sticks;
+extern t_list* lista_procesos;
+extern t_list* lista_huecos_libres; // Administra el espacio libre
 
-//Variables globales
-extern t_list* lista_cpus;//lista con los sockets de las cpus conectadas
-extern t_list* lista_memory_sticks;//lista de memory sticks conectadas (le mandamos su puerto a cpu para que se conecten con ellas)
-extern t_list* lista_procesos;//Lista de todos los procesos del sistema
+extern pthread_mutex_t mutex_cpus;
+extern pthread_mutex_t mutex_procesos;
+extern pthread_mutex_t mutex_memory_sticks;
+extern pthread_mutex_t mutex_memoria; // Protege las lecturas/escrituras y la tabla
 
-extern pthread_mutex_t mutex_cpus;//mutex para proteger la lista de cpus
-extern pthread_mutex_t mutex_procesos;//mutex para proteger la lista de procesos
-extern pthread_mutex_t mutex_memory_sticks;//mutex para proteger la lista de memorysticks
+extern char* scripts_basepath;
+extern int instruction_delay;
+extern int segment_max_size;      
+extern char* allocation_strategy; // BEST o WORST
+extern int compaction_delay;      
+extern uint32_t memoria_total_sistema; // Crece cuando se conectan Memory Sticks
 
-extern char* scripts_basepath;//carpeta base donde están los archivos de pseudocódigo
-extern int instruction_delay;//El tiempo en milisegundos que KM espera antes de responder una instrucción (lo pide el enunciado)
+// ─── ESTRUCTURAS ───────────────────────────────────────────────────────────
 
-// Como es un proceso 
+// Define un espacio vacío en la memoria principal
 typedef struct {
-    uint32_t              pid;  //el id del proceso
-    char**            instrucciones; // archivo de pseudocódigo asociado
-    int      total_instrucciones;//cuantas instrucciones tiene el proceso en total
-    t_registros        registros; // los registros del proceso (PC, AX, BX, CX, DX)
+    uint32_t base;
+    uint32_t tamaño;
+} t_hueco;
+
+// NUEVO: Le enseñamos a Kernel Memory qué es un segmento
+// Esta en el cpu.h pero lo vuelvo a poner aca
+typedef struct {
+    int id;
+    uint32_t base;
+    uint32_t tamaño;
+} t_segmento;
+
+// Proceso (ahora con la tabla de segmentos)
+typedef struct {
+    uint32_t pid;  
+    char** instrucciones; 
+    int total_instrucciones;
+    t_registros registros; 
+    t_list* tabla_segmentos; 
 } t_proceso;
 
-//info de los memory sticks conectados
+// Info de Memory Sticks conectados
 typedef struct {
     char* ip;
     char* puerto;
+    int socket_fd;       
+    uint32_t base_fisica; 
+    uint32_t tamaño;
 } t_info_memory_stick;
 
-//funciones de los diferentes modulos
+// ─── FUNCIONES DE MEMORIA (memoria.c) ──────────────────────────────────────
+void inicializar_estructuras_memoria();
+void registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamaño);
+bool crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño);
+void eliminar_segmento(t_proceso* proceso, int id_segmento);
+void compactar_memoria();
+
+// ─── FUNCIONES DE OTROS MÓDULOS ────────────────────────────────────────────
+
 // main.c
 void* handler_cliente(void* arg);
-void  notificar_nuevo_memory_stick(char* ip, char* puerto);
+void notificar_nuevo_memory_stick(char* ip, char* puerto);
 
 // procesos.c
 t_proceso* crear_proceso(uint32_t pid, char* script_path);
 t_proceso* buscar_proceso(uint32_t pid);
-void finalizar_proceso(int pid);
+void finalizar_proceso(uint32_t pid);
 
 // cpu.c
 void atender_cpu(int socket);
