@@ -76,10 +76,9 @@ bool crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño) {
         pthread_mutex_unlock(&mutex_memoria);
         
         if (total_libre >= tamaño) {
-            log_info(logger, "PID: %d - Fragmentación externa detectada. Iniciando compactación.", proceso->pid);
-            compactar_memoria();
-            // Intentar de nuevo después de compactar
-            return crear_segmento(proceso, id_segmento, tamaño);
+            log_info(logger, "PID: %d - Fragmentación externa detectada. Se requiere compactación.", proceso->pid);
+            // Retornamos false, pero no lanzamos Out of Memory.
+            // El Scheduler es quien debe iniciar la compactación.
         } else {
             log_error(logger, "PID: %d - Out of Memory. El sistema no cuenta con espacio suficiente.", proceso->pid);
         }
