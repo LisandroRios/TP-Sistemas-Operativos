@@ -86,6 +86,8 @@ typedef enum {
     MOTIVO_FIN_QUANTUM,
     MOTIVO_EXIT,
     MOTIVO_SEG_FAULT,
+    MOTIVO_PRIORIDAD,
+    MOTIVO_COMPACTACION
 } t_motivo_desalojo;
 
 
@@ -95,6 +97,7 @@ typedef struct {
     } t_args_servidor;
 
 
+/*
 typedef struct
 {
 	int size;
@@ -104,23 +107,10 @@ typedef struct
 
 typedef struct
 {
-	t_op_code codigo_operacion;
+	op_code codigo_operacion;
 	t_buffer* buffer;
 } t_paquete;
-
-typedef struct {
-    uint32_t PC;
-    uint8_t AX, BX, CX, DX;
-    uint32_t EAX, EBX, ECX, EDX;
-    uint32_t SI; //direccion logica de mem - origen
-    uint32_t DI; //direccion logica de mem - destino
-} t_registros;
-
-typedef struct {
-    int pid;
-    t_registros registros;
-    t_list* tabla_segmentos;
-} t_contexto;
+*/
 
 
 int crear_conexion(char* ip, char* puerto);

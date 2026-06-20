@@ -1,100 +1,144 @@
 #include <utils/utils.h>
 
 typedef struct {
-    int    socketCPU;
-    void*  memoria;
-    int    tamanio;
-} t_args_cpu;
+    int   socketCliente;
+    void* memoria;
+    int   tamanio;
+    int   delay;
+} t_args_cliente;
 
-void* atender_cpu(void* arg){
-    printf("atendercpu");
-
-    return NULL;
-}
+void* atenderCliente(void* arg);
 
 int main(int argc, char* argv[]) {
-    t_log*    log;
     t_config* config;
     int socketCPU;
-    char*config_path;
-    int tamanio;
     void* memoriaReservada;
+    int tamanio;
     char* nivelDeLog;
     char* ipMemoryKernel;
     char* puertoKernelMemory;
     int socketMemoryKernel;
     char* puertoServidor;
     int socketServidor;
+    char* configPath;
+    int memoryDelay;
+
     if (argc < 3) {
         printf("Uso: ./memory_stick [config] [tamanio]\n");
-        return 1;  // salir con error
+        return 1;
     }
 
-    config_path = argv[1];
+    configPath = argv[1];
     tamanio = atoi(argv[2]);
-    
     memoriaReservada = malloc(tamanio);
 
-    config = config_create(config_path);
-    if(config == NULL){
-        //log_info(log, "No se especifico una configuracion o el path indicado es incorrecto. ABORTANDO");
+    config = config_create(configPath);
+    if (config == NULL) {
         exit(EXIT_FAILURE);
     }
+
     nivelDeLog = config_get_string_value(config, "LOG_LEVEL");
+    memoryDelay = config_get_int_value(config, "MEMORY_DELAY");
     ipMemoryKernel = config_get_string_value(config, "IP_KERNEL_MEMORY");
     puertoKernelMemory = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
 
-    log = log_create("logMemoryStick.log", "MemoryStick", 1, log_level_from_string(nivelDeLog));
+    logger = log_create("logMemoryStick.log", "MemoryStick", 1, log_level_from_string(nivelDeLog));
 
     socketMemoryKernel = crear_conexion(ipMemoryKernel, puertoKernelMemory);
-
-    if(socketMemoryKernel < 0){
-        log_info(log, "Fallo en la conexion con Kernel Memory. ABORTANDO");
+    if (socketMemoryKernel < 0) {
+        log_info(logger, "Fallo en la conexion con Kernel Memory. ABORTANDO");
         exit(EXIT_FAILURE);
     }
-    enviar_operacion(socketMemoryKernel, HANDSHAKE_MEMORY_STICK);
-    log_info(log, "## Conexion establecida con Kernel Memory");
 
-     puertoServidor = config_get_string_value(config, "PUERTO_ESCUCHA");
+    if (realizarHandshake(socketMemoryKernel, HANDSHAKE_MEMORY_STICK, logger) < 0) {
+        log_info(logger, "Handshake con Kernel Memory rechazado. ABORTANDO");
+        exit(EXIT_FAILURE);
+    }
+    log_info(logger, "## Conectado a Kernel Memory");
 
+    puertoServidor = config_get_string_value(config, "PUERTO_ESCUCHA");
     socketServidor = iniciar_servidor(puertoServidor);
-
-    if(socketServidor < 0){
-        log_info(log, "Fallo levantando el servidor Memory Stick. ABORTANDO");
+    if (socketServidor < 0) {
+        log_info(logger, "Fallo levantando el servidor Memory Stick. ABORTANDO");
         exit(EXIT_FAILURE);
     }
+    log_info(logger, "## Servidor levantado con exito");
 
-    log_info(log, "## Servidor levantado con exito");
+    char* ipPropia = config_get_string_value(config, "IP_PROPIA");
 
-    char* ip_propia = config_get_string_value(config, "IP_PROPIA");
-
-    enviar_operacion(socketMemoryKernel, HANDSHAKE_MEMORY_STICK);
-    enviar_string(socketMemoryKernel, ip_propia);
+    enviar_operacion(socketMemoryKernel, NUEVO_MEMORY_STICK);
+    send(socketMemoryKernel, &tamanio, sizeof(uint32_t), 0);
+    enviar_string(socketMemoryKernel, ipPropia);
     enviar_string(socketMemoryKernel, puertoServidor);
 
-    
+    t_args_cliente* argsKernelMemory = malloc(sizeof(t_args_cliente));
+    argsKernelMemory->socketCliente = socketMemoryKernel;
+    argsKernelMemory->memoria = memoriaReservada;
+    argsKernelMemory->tamanio = tamanio;
+    argsKernelMemory->delay = memoryDelay;
 
-    // Falta iniciar escucha e ir asignando hilos para las CPU's
+    pthread_t hiloKernelMemory;
+    pthread_create(&hiloKernelMemory, NULL, atenderCliente, argsKernelMemory);
+    pthread_detach(hiloKernelMemory);
 
-    
-
-    while(1){
+    while (1) {
         socketCPU = esperar_cliente(socketServidor);
         if (socketCPU < 0) continue;
-        
-        log_info(log, "## CPU <%i> Conectada",socketCPU);
 
-        t_args_cpu* args = malloc(sizeof(t_args_cpu));
-        args->socketCPU = socketCPU;
+        log_info(logger, "## CPU %i Conectada", socketCPU);
+
+        t_args_cliente* args = malloc(sizeof(t_args_cliente));
+        args->socketCliente = socketCPU;
         args->memoria = memoriaReservada;
         args->tamanio = tamanio;
+        args->delay = memoryDelay;
 
         pthread_t hilo;
-        pthread_create(&hilo, NULL, atender_cpu, args);
+        pthread_create(&hilo, NULL, atenderCliente, args);
         pthread_detach(hilo);
-
     }
 
-	return 0;
+    return 0;
 }
 
+
+void* atenderCliente(void* arg) {
+    t_args_cliente* args = (t_args_cliente*) arg;
+    int   socket  = args->socketCliente;
+    void* memoria = args->memoria;
+    int   delay   = args->delay;
+    free(args);
+
+    while (1) {
+        int operacion = recibir_operacion(socket);
+        if (operacion == -1) break;
+
+        if (operacion == MSTICK_LEER) {
+            uint32_t direccion, tamanioLeer;
+            recv(socket, &direccion, sizeof(uint32_t), MSG_WAITALL);
+            recv(socket, &tamanioLeer, sizeof(uint32_t), MSG_WAITALL);
+
+            usleep(delay * 1000);
+
+            enviar_buffer(socket, (char*)memoria + direccion, tamanioLeer);
+            log_info(logger, "## Lectura de %u bytes", tamanioLeer);
+        }
+        else if (operacion == MSTICK_ESCRIBIR) {
+            uint32_t direccion;
+            recv(socket, &direccion, sizeof(uint32_t), MSG_WAITALL);
+
+            int tamanioEscribir;
+            void* datos = recibir_buffer(&tamanioEscribir, socket);
+
+            usleep(delay * 1000);
+
+            memcpy((char*)memoria + direccion, datos, tamanioEscribir);
+            free(datos);
+
+            enviar_operacion(socket, RESP_OK);
+            log_info(logger, "## Escritura de %i bytes", tamanioEscribir);
+        }
+    }
+
+    return NULL;
+}
