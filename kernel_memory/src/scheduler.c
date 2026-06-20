@@ -10,6 +10,16 @@ void atender_scheduler(int socket) {
 
         if (bytes <= 0) {
             log_info(logger, "## Scheduler desconectado");
+            // agregar antes del break:
+            pthread_mutex_lock(&mutex_procesos);
+            while (!list_is_empty(lista_procesos)) {
+                t_proceso* p = list_get(lista_procesos, 0);
+                uint32_t pid = p->pid;
+                pthread_mutex_unlock(&mutex_procesos);
+                finalizar_proceso(pid);
+                pthread_mutex_lock(&mutex_procesos);
+            }
+            pthread_mutex_unlock(&mutex_procesos);
             break;
         }
 

@@ -54,9 +54,9 @@ void encolarCpu(int socketCliente) {
 void manejarDesalojo(int socketCliente) {
     // Recibo pid y motivo
     uint32_t pid;
-    uint8_t motivo;
+    uint32_t motivo;
     recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
-    recv(socketCliente, &motivo, sizeof(uint8_t), MSG_WAITALL);
+    recv(socketCliente, &motivo, sizeof(uint32_t), MSG_WAITALL);
 
     // Sacamos a la CPU de la lista de CPUs ejecutando
     pthread_mutex_lock(&mutexCpusEjecutando);

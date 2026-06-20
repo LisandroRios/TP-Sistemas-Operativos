@@ -173,11 +173,24 @@ void* timerQuantum(void* arg) {
 
     usleep(rrQuantum * 1000); // milisegs a microsegs
 
-    // mandar interrupción a esa CPU
-    uint32_t motivo = MOTIVO_FIN_QUANTUM;
-    enviar_operacion(socketCpu, SCHED_INTERRUPCION_CPU);
-    send(socketCpu, &pid, sizeof(uint32_t), 0);
-    send(socketCpu, &motivo, sizeof(uint32_t), 0);
+// Verificar que el proceso sigue ejecutando en esa CPU antes de interrumpir
+    pthread_mutex_lock(&mutexCpusEjecutando);
+    bool sigueEjecutando = false;
+    for(int i = 0; i < list_size(cpusEjecutando); i++) {
+        t_cpu_ejecutando* cpuExec = list_get(cpusEjecutando, i);
+        if(cpuExec->socket == socketCpu && cpuExec->pcb->pid == pid) {
+            sigueEjecutando = true;
+            break;
+        }
+    }
+    if(sigueEjecutando) {
+        uint32_t motivo = MOTIVO_FIN_QUANTUM;
+        enviar_operacion(socketCpu, SCHED_INTERRUPCION_CPU);
+        send(socketCpu, &pid, sizeof(uint32_t), 0);
+        send(socketCpu, &motivo, sizeof(uint32_t), 0);
+    }
+
+    pthread_mutex_unlock(&mutexCpusEjecutando);
     return NULL;
 }
 

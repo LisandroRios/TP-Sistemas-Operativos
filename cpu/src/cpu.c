@@ -169,12 +169,14 @@ void ciclo_de_instruccion(t_contexto* contexto) {
             interrupcion_pendiente = false;
             pthread_mutex_unlock(&mutex_interrupcion);
             //TODO:devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, motivo_interrupcion_pendiente, NULL);
-            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, MOTIVO_COMPACTACION, NULL)
+            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, MOTIVO_COMPACTACION, NULL);
             proceso_activo = false;
         }
 
     cleanup:
-        string_array_destroy(partes);
+        if (partes != NULL) {
+            string_array_destroy(partes);
+        }
         free(instruccion_raw);
     }
 }
