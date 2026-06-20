@@ -1,0 +1,87 @@
+#include "semaforos.h"
+#include <stdlib.h>
+#include <string.h>
+
+void crearMutex(char* nombre) {
+    t_mutex* mutex      = malloc(sizeof(t_mutex));
+    mutex->nombre       = strdup(nombre);
+    mutex->ownerPid     = -1;
+    mutex->colaEspera   = list_create();
+
+    list_add(scheduler->listaMutex, mutex);
+    log_info(logger, "## Mutex %s creado", nombre);
+}
+
+void lockMutex(t_pcb* pcb, char* nombre) {
+
+    t_mutex* mutex = buscarMutex(nombre);
+
+    if(mutex->ownerPid == -1) {
+        // mutex libre, lo tomamos
+        mutex->ownerPid = pcb->pid;
+        pcb->mutexHolding = strdup(nombre);
+        log_info(logger, "## (%d) Toma el Mutex %s", pcb->pid, nombre);
+    } else {
+        // mutex ocupado, el proceso pasa a BLOCK
+        pcb->estado = BLOCK;
+        pcb->blockedBy = strdup(nombre);
+        list_add(mutex->colaEspera, pcb);
+
+        // herencia de prioridades
+        t_pcb* dueño = buscarPcb(mutex->ownerPid);
+        int prioridadDueño = (dueño->prioridadTemporal != -1) ? dueño->prioridadTemporal : dueño->prioridad;
+        
+        if(pcb->prioridad < prioridadDueño) {
+            dueño->prioridadTemporal = pcb->prioridad;
+            log_info(logger, "## %d Cambio de prioridad: %d - %d", dueño->pid, prioridadDueño, pcb->prioridad);
+        }
+        log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pcb->pid);
+    }
+}
+
+void unlockMutex(t_pcb* pcb, char* nombre) {
+    t_mutex* mutex = buscarMutex(nombre);
+
+    log_info(logger, "## (%d) Libera el Mutex %s", pcb->pid, nombre);
+
+    // restaurar prioridad temporal
+    if(pcb->prioridadTemporal != -1) {
+        log_info(logger, "## %d Cambio de prioridad: %d - %d", pcb->pid, pcb->prioridadTemporal, pcb->prioridad);
+        pcb->prioridadTemporal = -1;
+    }
+
+    mutex->ownerPid = -1;
+    free(pcb->mutexHolding);
+    pcb->mutexHolding = NULL;
+
+    if(!list_is_empty(mutex->colaEspera)) {
+        // buscar el de mayor prioridad (menor numero)
+        int indiceMejor = 0;
+        t_pcb* siguiente = list_get(mutex->colaEspera, 0);
+        for(int i = 1; i < list_size(mutex->colaEspera); i++) {
+            t_pcb* candidato = list_get(mutex->colaEspera, i);
+            if(candidato->prioridad < siguiente->prioridad) {
+                siguiente   = candidato;
+                indiceMejor = i;
+            }
+        }
+
+        list_remove(mutex->colaEspera, indiceMejor);
+
+        mutex->ownerPid = siguiente->pid;
+        siguiente->mutexHolding = strdup(nombre);
+        siguiente->blockedBy = NULL;
+
+        log_info(logger, "## (%d) Toma el Mutex %s", siguiente->pid, nombre);
+        log_info(logger, "## (%d) Pasa del estado BLOCK al estado READY", siguiente->pid);
+        encolarEnReady(siguiente);
+    }
+}
+
+t_mutex* buscarMutex(char* nombre) {
+    for(int i = 0; i < list_size(scheduler->listaMutex); i++){
+        t_mutex* mutex = list_get(scheduler->listaMutex, i);
+        if(strcmp(mutex->nombre, nombre) == 0) return mutex;
+    }
+    return NULL;
+}

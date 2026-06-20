@@ -14,68 +14,61 @@ endef
 
 ################################################################################
 
-# Project name
+# Nombre del proyecto (toma el nombre de la carpeta actual)
 NAME=$(shell pwd | xargs -I{} basename "{}")
 
-# Set compiler and archiver options
 CC=gcc
 AR=ar
 ARFLAGS=rcs
 MAKE=make --no-print-directory
 
-# Set prerrequisites
+# Archivos fuente y dependencias
 SRCS_C += $(shell find src -iname "*.c")
 SRCS_H += $(shell find src -iname "*.h")
 DEPS = $(foreach SHL,$(SHARED_LIBPATHS),$(SHL:%=%/lib/lib$(notdir $(SHL)).so)) \
-	$(foreach STL,$(STATIC_LIBPATHS),$(STL:%=%/lib/lib$(notdir $(STL)).a))
+       $(foreach STL,$(STATIC_LIBPATHS),$(STL:%=%/lib/lib$(notdir $(STL)).a))
 
-# Set header paths to (-I)nclude
-IDIRS += $(addsuffix /src,$(SHARED_LIBPATHS) $(STATIC_LIBPATHS) .) /usr/local/include
-
-# Set library paths to (-L)ook
+# Rutas de inclusión y linkeo
+# Agregamos ../ para que tome bien los #include <utils/...>
+IDIRS += $(addsuffix /src,$(SHARED_LIBPATHS) $(STATIC_LIBPATHS) .) /usr/local/include ../
 LIBDIRS = $(addsuffix /lib,$(SHARED_LIBPATHS) $(STATIC_LIBPATHS)) /usr/local/lib
-
-# Set shared library paths to be found in runtime (-rpath)
 RUNDIRS = $(SHARED_LIBPATHS:%=$(shell pwd)/%/lib)
 
-# Set intermediate objects
+# Objetos intermedios y binario
 OBJS = $(patsubst src/%.c,obj/%.o,$(SRCS_C))
-
-# Set output
 OUT = $(call outname,$(NAME))
 
-# Set test folder
+# Entorno de testing
 TESTS_DIR=tests
-
-# Set test prerrequisites
 TESTS_C += $(shell find $(TESTS_DIR)/ -iname "*.c" 2> /dev/null)
 TESTS_H += $(shell find $(TESTS_DIR)/ -iname "*.h" 2> /dev/null)
-
-# Set test intermediate objects
 TEST_OBJS = $(filter-out $(TEST_EXCLUDE), $(TESTS_C)) $(patsubst src/%.c,obj/%.o,$(filter-out $(TEST_EXCLUDE), $(SRCS_C)))
-
-# Set test binary targets
 TEST = bin/$(NAME)_tests
 
-.PHONY: all
+# ==============================================================================
+# Reglas principales
+# ==============================================================================
+
+.PHONY: all debug release test clean
+
 all: debug
 
-.PHONY: debug
 debug: CFLAGS = $(CDEBUG)
 debug: $(OUT)
 
-.PHONY: release
 release: CFLAGS = $(CRELEASE)
 release: $(OUT)
 
-.PHONY: test
 test: CFLAGS = $(CDEBUG)
 test: $(TEST)
 
-.PHONY: clean
 clean:
 	-rm -rfv $(dir $(TEST) $(OBJS) $(OUT))
 	-for dir in $(SHARED_LIBPATHS) $(STATIC_LIBPATHS); do $(MAKE) -C $$dir clean; done
+
+# ==============================================================================
+# Compilación
+# ==============================================================================
 
 $(OUT): $(OBJS) | $(dir $(OUT))
 	$(call compile_out)

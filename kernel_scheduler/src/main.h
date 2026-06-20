@@ -4,17 +4,34 @@
 #include <stdint.h>
 #include <utils/utils.h>
 
+#include <stdbool.h>
+
 #define PRIORIDAD_MAXIMA 0
 
-extern t_queue* cpuLibres; // Cola de procesos listos para ejecutar en CPU
+// Cola de procesos listos para ejecutar en CPU
 extern pthread_mutex_t mutexDispatcher;
 extern pthread_mutex_t mutexCpuId;
 extern pthread_mutex_t mutexIOId;
 extern pthread_mutex_t mutexModulosIO;
+extern pthread_mutex_t mutexCpusEjecutando;
+extern pthread_mutex_t mutexCompactacion;
+extern pthread_mutex_t mutexListaPcbs;
+
 extern pthread_cond_t condDispatcher;
+
 extern pthread_t hiloDispatcher;
+
+extern bool compactando;
+extern int cpusPendientesDesalojo;
 extern t_list* listaPcbs;
+extern t_queue* cpuLibres;
 extern int socketKernelMemory;
+extern t_list* cpusEjecutando;
+extern t_list* listaIO;
+extern char* algoritmoActual;
+extern int rrQuantum;
+
+
 
 typedef enum{
     NEW, READY,EXEC, BLOCK, SUSPBLOCK, SUSPREADY, EXIT 
@@ -25,18 +42,31 @@ typedef struct {
     estadoProceso estado;
     char* scriptPath; //instrucciones a ejecutar
     int prioridad;
+    int prioridadTemporal;  // -1 si no tiene herencia activa
     char* blockedBy; // porque esta bloqueado "SLEEP", "STDIN", "STDOUT", nombre del mutex "MUTEX_1", NULL si no está bloqueado
     char* mutexHolding; // mutex que tiene tomado, NULL si no tiene ninguno
     uint32_t dirLogica; //direccion para kernelMemory
 } t_pcb;
 
-typedef struct {
-    t_queue* newQueue;
-    t_queue* readyQueue;   // FIFO o RR en CP2
-    t_queue* blockQueue;   // esperando IO
-    t_list*  listaMutex;    // lista de t_mutex*
-    t_list*  modulosIO;    // modulosIO conectados
-    int      nextPid;      // contador para asignar PIDs
+// typedef struct {
+//     t_queue* newQueue;
+//     t_queue* readyQueue;   // FIFO o RR en CP2
+//     t_queue* blockQueue;   // esperando IO
+//     t_list*  listaMutex;    // lista de t_mutex*
+//     t_list*  modulosIO;    // modulosIO conectados
+//     int      nextPid;      // contador para asignar PIDs
+// } t_scheduler;
+
+typedef struct { // Necesitamos manejar varias colas, generamos un array de punteros, nos manejamos usando aritmetica de punteros???
+    t_queue*  newQueue;
+    t_queue** readyQueues;    // array de colas, una por prioridad
+    int cantColas;      // cuántas colas hay (1 para FIFO/RR, N para CMN)
+    char** algoritmoColas; // ["FIFO", "RR", "RR", "FIFO"]
+    bool desalojo;
+    t_queue*  blockQueue;
+    t_list*   listaMutex;
+    t_list*   modulosIO;
+    int       nextPid;
 } t_scheduler;
 
 extern t_scheduler* scheduler;
@@ -63,8 +93,13 @@ typedef struct {
 typedef struct {
     char*    nombre;
     uint32_t ownerPid;   // PID que lo tiene tomado, -1 si libre
-    t_queue* colaEspera; // procesos esperando este mutex
+    t_list* colaEspera; // procesos esperando este mutex
 } t_mutex;
+
+typedef struct {
+    int socket;
+    t_pcb* pcb;
+} t_cpu_ejecutando;
 
 
 t_pcb* crearPcb(int pid, char* scriptPath, int priority);
@@ -72,7 +107,7 @@ t_pcb* buscarPcb(uint32_t pid);
 
 t_modulo_io* buscarModulo(t_op_code tipo);
 void admitirProceso(t_scheduler* scheduler, t_pcb* pcb);
-void inicializarScheduler();
+void inicializarScheduler(bool conDesalojo, int cantColas, char** algoritmoColas);
 void manejarInitProc(int sockerCliente);
 void* manejarCliente(void* arg);
 void* timerQuantum(void* arg);
@@ -89,5 +124,7 @@ void crearMutex(char* nombre);
 void lockMutex(t_pcb* pcb, char* nombre);
 void unlockMutex(t_pcb* pcb, char* nombre);
 t_mutex* buscarMutex(char* nombre);
+bool todasLasColasVacias();
+void encolarEnReady(t_pcb* pcb);
 
 #endif
