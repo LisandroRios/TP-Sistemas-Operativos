@@ -24,6 +24,6 @@ bool ejecutar_mov_out(char* registro, t_contexto* contexto);
 bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto);
 
 // Syscalls — desalojan la CPU y notifican al Kernel Scheduler
-void gestionar_syscalls(t_contexto* contexto, t_op_code motivo, char** partes);
+void gestionar_syscalls(t_contexto* contexto, t_op_code motivo_op, char** partes);
 
 #endif

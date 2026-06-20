@@ -15,6 +15,7 @@ t_list* lista_memory_sticks;
 pthread_mutex_t mutex_memory_sticks;
 bool interrupcion_pendiente = false;
 pthread_mutex_t mutex_interrupcion = PTHREAD_MUTEX_INITIALIZER;
+uint32_t motivo_interrupcion_pendiente = 0;
 
 
 void inicializar_cpu(char* config_path, char* id) {
@@ -105,38 +106,37 @@ t_op_code recibir_opcode_km() {
 // ------------------------------------------------------------------
 // ----------------------| CICLO DE INSTRUCCIÓN |--------------------
 // ------------------------------------------------------------------
-// TODO: me gustaría que mejorar (o meter de manera mas eficiente) el destroy y free. Se repiten demasiado
 void ciclo_de_instruccion(t_contexto* contexto) {
     bool proceso_activo = true;
 
     while (proceso_activo) {
+        char* instruccion_raw = NULL;
+        char** partes = NULL;
+
         // 1) FETCH
-        char* instruccion_raw = fetch(contexto);
+        instruccion_raw = fetch(contexto);
         if (instruccion_raw == NULL || instruccion_raw[0] == '\0') {
-            // Instrucción vacía = el archivo de instrucciones se acabó sin EXIT explícito
             log_error(logger_cpu, "PID: %d - No se pudo obtener instrucción (fin de archivo o error). Finalizando.",
                       contexto->pid);
-            free(instruccion_raw);
-            break;
+            proceso_activo = false;
+            goto cleanup; 
         }
 
         // 2) PARSE
-        char** partes = string_split(instruccion_raw, " ");
+        partes = string_split(instruccion_raw, " ");
         t_instruccion_code codigo = string_to_enum(partes[0]);
         if (codigo == OP_ERROR) {
             log_error(logger_cpu, "PID: %d - Instrucción desconocida: %s. Finalizando.",
                       contexto->pid, partes[0]);
-            string_array_destroy(partes);
-            free(instruccion_raw);
-            break;
+            proceso_activo = false;
+            goto cleanup;
         }
 
-        // TODO: Log obligatorio del enunciado - Está bien usado el string_from_format?
-        // "## PID: <PID> - Ejecutando: <INSTRUCCION> - <PARAMETROS>"
+        // Log obligatorio del enunciado: "## PID: <PID> - Ejecutando: <INSTRUCCION> - <PARAMETROS>"
         char params[256] = "";
         for (int i = 1; partes[i] != NULL; i++) {
             if (i > 1) strcat(params, " ");
-            string_from_format(params, partes[i]);
+            strcat(params, partes[i]); // si da problemas, volvemos al string_from_format
         }
         log_info(logger_cpu, "## PID: %d - Ejecutando: %s - %s",
                  contexto->pid, partes[0], params);
@@ -148,9 +148,7 @@ void ciclo_de_instruccion(t_contexto* contexto) {
 
         if (seg_fault) { //valido q no sea segfault
             proceso_activo = false;
-            string_array_destroy(partes);
-            free(instruccion_raw);
-            break;
+            goto cleanup;
         }
 
         // Incrementar PC (si no fue modificado por la instruccion)
@@ -161,9 +159,7 @@ void ciclo_de_instruccion(t_contexto* contexto) {
         // Si fue EXIT, el proceso terminó
         if (codigo == EXIT) {
             proceso_activo = false;
-            string_array_destroy(partes);
-            free(instruccion_raw);
-            break;
+            goto cleanup;
         }
 
         // 4) CHECK INTERRUPT
@@ -172,11 +168,12 @@ void ciclo_de_instruccion(t_contexto* contexto) {
             pthread_mutex_lock(&mutex_interrupcion);
             interrupcion_pendiente = false;
             pthread_mutex_unlock(&mutex_interrupcion);
-            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, NULL);
+            //TODO:devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, motivo_interrupcion_pendiente, NULL);
+            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, MOTIVO_COMPACTACION, NULL)
             proceso_activo = false;
         }
 
-        // Limpieza de la iteración
+    cleanup:
         string_array_destroy(partes);
         free(instruccion_raw);
     }
@@ -202,9 +199,9 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
         case COPY_MEM: *seg_fault = ejecutar_copy_mem(partes[1], contexto); break;
 
         // Syscalls -> desalojan la CPU (el PC ya fue incrementado dentro de gestionar_syscalls)
-        case MUTEX_CREATE_CPU:
-        case MUTEX_LOCK_CPU:
-        case MUTEX_UNLOCK_CPU:
+        case MUTEX_CREATE_INS:
+        case MUTEX_LOCK_INS:
+        case MUTEX_UNLOCK_INS:
         case MEM_ALLOC:
         case MEM_FREE:
         case SLEEP:
@@ -224,11 +221,11 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
 
 // TODO: preguntar si el kernel recibe esto tal cual como lo paso acá (con las partes[i])
 // Devuelve el proceso al Kernel en caso de desalojo/interrupcion.
-void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes) {
+void devolver_al_kernel(t_contexto* contexto, t_op_code op ,uint32_t motivo, char** partes) {
     // Guarda el contexto (registros) en Kernel Memory (CPU_GUARDAR_CONTEXTO)
     enviar_operacion(fd_memoria, CPU_GUARDAR_CONTEXTO);
-    send(fd_memoria, &(contexto->pid), sizeof(int), 0);
-    // KM espera: enviar_buffer → primero tamaño, luego los datos
+    send(fd_memoria, &(contexto->pid), sizeof(uint32_t), 0);
+    // KM espera: enviar_buffer -> primero tamaño, luego los datos
     enviar_buffer(fd_memoria, &(contexto->registros), sizeof(t_registros));
 
     // Esperar confirmación de KM (RESP_OK)
@@ -238,8 +235,12 @@ void devolver_al_kernel(t_contexto* contexto, t_op_code motivo, char** partes) {
     }
 
     // Notifica al Kernel Scheduler el motivo del desalojo
-    enviar_operacion(fd_kernel_dispatch, motivo);
-    send(fd_kernel_dispatch, &(contexto->pid), sizeof(int), 0);
+    enviar_operacion(fd_kernel_dispatch, op);
+    send(fd_kernel_dispatch, &(contexto->pid), sizeof(uint32_t), 0);
+
+    if (op == CPU_PROCESO_DESALOJADO) {
+        send(fd_kernel_dispatch, &motivo, sizeof(uint32_t), 0);
+    }
 
     // Si hay parámetros de syscall, enviarlos (e.g. nombre del mutex, tiempo de sleep, etc.)
     // partes[0] es el nombre de la instrucción, partes[1..n] son los argumentos
@@ -300,10 +301,13 @@ void* hilo_escucha_interrupciones(void* arg) {
         if (cod_op == SCHED_INTERRUPCION_CPU) {
             // El scheduler también envía el PID al que va dirigida la interrupción
             uint32_t pid_interrumpido;
+            uint32_t motivo;
             recv(socket_interrupt, &pid_interrumpido, sizeof(uint32_t), MSG_WAITALL);
+            recv(socket_interrupt, &motivo, sizeof(uint32_t), MSG_WAITALL);
 
             pthread_mutex_lock(&mutex_interrupcion);
             interrupcion_pendiente = true;
+            motivo_interrupcion_pendiente = motivo;
             pthread_mutex_unlock(&mutex_interrupcion);
 
             log_info(logger_cpu, "## Interrupción recibida para PID: %d", pid_interrumpido);

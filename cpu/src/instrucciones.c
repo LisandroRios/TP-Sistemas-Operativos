@@ -17,9 +17,9 @@ t_instruccion_code string_to_enum(char* nombre) {
     if (strcmp(nombre, "JNZ") == 0) return JNZ;
     if (strcmp(nombre, "COPY_MEM") == 0) return COPY_MEM;
     //syscalls
-    if (strcmp(nombre, "MUTEX_CREATE") == 0) return MUTEX_CREATE;
-    if (strcmp(nombre, "MUTEX_LOCK") == 0) return MUTEX_LOCK;
-    if (strcmp(nombre, "MUTEX_UNLOCK") == 0) return MUTEX_UNLOCK;
+    if (strcmp(nombre, "MUTEX_CREATE") == 0) return MUTEX_CREATE_INS;
+    if (strcmp(nombre, "MUTEX_LOCK") == 0) return MUTEX_LOCK_INS;
+    if (strcmp(nombre, "MUTEX_UNLOCK") == 0) return MUTEX_UNLOCK_INS;
     if (strcmp(nombre, "MEM_ALLOC") == 0) return MEM_ALLOC;
     if (strcmp(nombre, "MEM_FREE") == 0) return MEM_FREE;
     if (strcmp(nombre, "SLEEP") == 0) return SLEEP;
@@ -130,10 +130,8 @@ bool ejecutar_jnz(char* registro, char* nueva_instruccion, t_contexto* contexto)
     return false; // si incrementa
 }
 
-
-// ─── Auxiliar: determinar qué Memory Stick tiene la dirección física ──────────
-// Por ahora: modelo simplificado con un único Memory Stick (índice 0 de la lista).
-// TODO (futuro): distribuir según rangos de dirección física cuando haya múltiples MSs.
+// Auxiliar: determinar qué Memory Stick tiene la dirección física 
+// TODO: ahora solo tenemos que ver cuando tengamos varios MS (se simplifica con la v1.1, pero todavía falta :))
 static int obtener_fd_memory_stick(uint32_t direccion_fisica) {
     (void)direccion_fisica; // se usará cuando haya múltiples MSs
 
@@ -150,7 +148,25 @@ static int obtener_fd_memory_stick(uint32_t direccion_fisica) {
 }
 
 // ------------------- INSTRUCCIONES DE MEMORIA --------------------
-// TODO: las instrucciones de memoria podrían compartir código común, pero por ahora las dejo separadas para mayor claridad y porque el enunciado las pide explícitas. Si sobra tiempo, se puede refactorizar para evitar repetición.
+// Helpers de protocolo con el Memory Stick — encapsulan los sends repetidos.
+
+// Solicita una lectura al MS y almacena el resultado en `buf` (debe tener al menos `tamaño` bytes).
+static void ms_leer(int fd_ms, int pid, uint32_t df, uint32_t tamaño, void* buf) {
+    enviar_operacion(fd_ms, MSTICK_LEER);
+    send(fd_ms, &pid,    sizeof(int),      0);
+    send(fd_ms, &df,     sizeof(uint32_t), 0);
+    send(fd_ms, &tamaño, sizeof(uint32_t), 0);
+    recv(fd_ms, buf, tamaño, MSG_WAITALL);
+}
+
+// Envía una escritura al MS con el valor apuntado por `buf` (`tamaño` bytes).
+static void ms_escribir(int fd_ms, int pid, uint32_t df, uint32_t tamaño, void* buf) {
+    enviar_operacion(fd_ms, MSTICK_ESCRIBIR);
+    send(fd_ms, &pid,    sizeof(int),      0);
+    send(fd_ms, &df,     sizeof(uint32_t), 0);
+    send(fd_ms, &tamaño, sizeof(uint32_t), 0);
+    send(fd_ms, buf, tamaño, 0);
+}
 
 // MOV_IN
 // Lee el valor en la dirección lógica apuntada por SI y lo almacena en el registro.
@@ -168,15 +184,8 @@ bool ejecutar_mov_in(char* registro, t_contexto* contexto) {
         return false; // no es un SEG_FAULT, es un error de infraestructura
     }
 
-    // Pedir lectura al Memory Stick
-    enviar_operacion(fd_ms, MSTICK_LEER);
-    send(fd_ms, &(contexto->pid), sizeof(int), 0);
-    send(fd_ms, &df, sizeof(uint32_t), 0);
-    send(fd_ms, &tamaño_dato, sizeof(uint32_t), 0);
-
-    // Recibir el valor leído
     uint32_t valor = 0;
-    recv(fd_ms, &valor, tamaño_dato, MSG_WAITALL);
+    ms_leer(fd_ms, contexto->pid, df, tamaño_dato, &valor);
 
     // Log obligatorio 
     log_info(logger_cpu, "PID: %d - Acción: LEER - Dirección Física: %d - Valor: %d",
@@ -215,12 +224,7 @@ bool ejecutar_mov_out(char* registro, t_contexto* contexto) {
                      (uint32_t)*((uint8_t*)ptr) :
                      *((uint32_t*)ptr);
 
-    // Enviar escritura al Memory Stick
-    enviar_operacion(fd_ms, MSTICK_ESCRIBIR);
-    send(fd_ms, &(contexto->pid), sizeof(int), 0);
-    send(fd_ms, &df, sizeof(uint32_t), 0);
-    send(fd_ms, &tamaño_dato, sizeof(uint32_t), 0);
-    send(fd_ms, &valor, tamaño_dato, 0);
+    ms_escribir(fd_ms, contexto->pid, df, tamaño_dato, &valor);
 
     // Log obligatorio
     log_info(logger_cpu, "PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %d",
@@ -255,13 +259,7 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
 
     void* buffer = malloc(tamaño);
 
-    // Leer desde origen
-    enviar_operacion(fd_ms, MSTICK_LEER);
-    send(fd_ms, &(contexto->pid), sizeof(int), 0);
-    send(fd_ms, &df_origen, sizeof(uint32_t), 0);
-    send(fd_ms, &tamaño, sizeof(uint32_t), 0);
-    recv(fd_ms, buffer, tamaño, MSG_WAITALL);
-
+    ms_leer(fd_ms, contexto->pid, df_origen, tamaño, buffer);
     log_info(logger_cpu, "PID: %d - Acción: LEER - Dirección Física: %d - Valor: (bloque %d bytes)",
              contexto->pid, df_origen, tamaño);
 
@@ -272,12 +270,7 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
         free(buffer);
         return false;
     }
-    enviar_operacion(fd_ms_dest, MSTICK_ESCRIBIR);
-    send(fd_ms_dest, &(contexto->pid), sizeof(int), 0);
-    send(fd_ms_dest, &df_destino, sizeof(uint32_t), 0);
-    send(fd_ms_dest, &tamaño, sizeof(uint32_t), 0);
-    send(fd_ms_dest, buffer, tamaño, 0);
-
+    ms_escribir(fd_ms_dest, contexto->pid, df_destino, tamaño, buffer);
     log_info(logger_cpu, "PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: (bloque %d bytes)",
              contexto->pid, df_destino, tamaño);
 
@@ -286,10 +279,10 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
 }
 
 // Syscalls
-void gestionar_syscalls(t_contexto* contexto, t_op_code motivo, char** partes) {
+void gestionar_syscalls(t_contexto* contexto, t_op_code motivo_op, char** partes) {
     // no se resuelven en CPU.
     // incrementar PC antes de devolver el contexto, así el Kernel sabe de dónde reanudar
     contexto->registros.PC++;
     log_info(logger_cpu, "PID: %d - Salida por Syscall: %s", contexto->pid, partes[0]);
-    devolver_al_kernel(contexto, motivo, partes);
+    devolver_al_kernel(contexto, motivo_op, MOTIVO_EXIT, partes);
 }

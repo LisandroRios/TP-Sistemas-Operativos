@@ -62,15 +62,30 @@ int main(int argc, char* argv[]) {
 
         t_op_code respuesta_km = recibir_opcode_km();
         if (respuesta_km == MEM_RESPUESTA_CONTEXTO) {
+            // 1) Recibir registros
             int size;
             void* buffer = recibir_buffer(&size, fd_memoria);
             memcpy(&(contexto->registros), buffer, sizeof(t_registros));
             free(buffer);
-            log_info(logger_cpu, "CPU %s: contexto del PID %d obtenido de Kernel Memory.", cpu_id, (int)pid);
+            // TODO: ver si desde KM lo recibimos así, con ellos.
+            // 2) Recibir tabla de segmentos
+            uint32_t cant_segmentos;
+            recv(fd_memoria, &cant_segmentos, sizeof(uint32_t), MSG_WAITALL);
+            for (uint32_t i = 0; i < cant_segmentos; i++) {
+                int seg_size;
+                void* seg_buf = recibir_buffer(&seg_size, fd_memoria);
+                t_segmento* seg = malloc(sizeof(t_segmento));
+                memcpy(seg, seg_buf, sizeof(t_segmento));
+                free(seg_buf);
+                list_add(contexto->tabla_segmentos, seg);
+            }
+
+            log_info(logger_cpu, "CPU %s: contexto del PID %d obtenido de Kernel Memory (%d segmentos).",
+                     cpu_id, (int)pid, (int)cant_segmentos);
         } else {
             log_error(logger_cpu, "CPU %s: error al obtener contexto del PID %d (resp KM: %d).",
                       cpu_id, (int)pid, respuesta_km);
-            list_destroy(contexto->tabla_segmentos);
+            list_destroy_and_destroy_elements(contexto->tabla_segmentos, free);
             free(contexto);
             continue;
         }
@@ -79,7 +94,7 @@ int main(int argc, char* argv[]) {
         ciclo_de_instruccion(contexto);
 
         // 5) Liberar recursos del contexto
-        list_destroy(contexto->tabla_segmentos);
+        list_destroy_and_destroy_elements(contexto->tabla_segmentos, free);
         free(contexto);
 
         log_info(logger_cpu, "CPU %s: proceso PID %d finalizado o desalojado.", cpu_id, (int)pid);
