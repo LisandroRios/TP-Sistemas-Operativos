@@ -1,6 +1,6 @@
 #include "instrucciones.h"
 #include "mmu.h"
-#include "utils.h"
+#include <utils/utils.h>
 
 
 // -------------------------------------------------------------------------------
