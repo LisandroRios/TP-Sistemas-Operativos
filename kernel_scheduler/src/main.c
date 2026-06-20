@@ -3,7 +3,7 @@
 #include <pthread.h>
 #include <utils/utils.h>
 
-// Tus nuevos módulos
+
 #include "main.h"
 #include "manejoDeCpu.h"
 #include "manejoDeIO.h"
