@@ -19,6 +19,10 @@ char* allocation_strategy;     // NUEVA
 int compaction_delay;          // NUEVA
 uint32_t memoria_total_sistema;// NUEVA
 
+int socket_swap = -1;
+int swap_block_size = 0;
+int swap_file_size = 0;
+
 
 int main(int argc, char* argv[]) {
     
@@ -139,10 +143,24 @@ void* handler_cliente(void* arg) {
             free(puerto);
             return NULL;
         }
-        case HANDSHAKE_SWAP:
-            log_info(logger, "## SWAP Conectado");
-            // atender_swap(socket);
-            break;
+        case HANDSHAKE_SWAP: {
+            // Recibir block_size y swap_file_size
+            recv(socket, &swap_block_size, sizeof(int), MSG_WAITALL);
+            recv(socket, &swap_file_size,  sizeof(int), MSG_WAITALL);
+
+            socket_swap = socket;
+
+            log_info(logger, "## SWAP Conectado - Block Size: %d - File Size: %d", 
+                    swap_block_size, swap_file_size);
+
+            // Confirmar al SWAP
+            t_op_code ok = HANDSHAKE_OK;
+            send(socket, &ok, sizeof(t_op_code), 0);
+
+            // El hilo se queda vivo porque el socket lo necesitamos
+            // para leer/escribir bloques durante la suspensión
+            return NULL;
+        }
         case HANDSHAKE_KERNEL_SCHEDULER:
             log_info(logger, "## SCHEDULER Conectado");
             atender_scheduler(socket);

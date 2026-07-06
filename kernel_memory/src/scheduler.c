@@ -17,7 +17,7 @@ void atender_scheduler(int socket) {
                 uint32_t pid = p->pid;
                 pthread_mutex_unlock(&mutex_procesos);
                 finalizar_proceso(pid);
-                pthread_mutex_lock(&mutex_procesos);
+                pthread_mutex_lock(&mutex_procesos);    
             }
             pthread_mutex_unlock(&mutex_procesos);
             break;
@@ -122,6 +122,170 @@ void atender_scheduler(int socket) {
 
             // Avisamos al Scheduler que ya puede reanudar la ejecución
             t_op_code respuesta = MEM_FIN_COMPACTACION;
+            send(socket, &respuesta, sizeof(t_op_code), 0);
+            break;
+        }
+
+        case SCHED_MEM_LEER: {
+            uint32_t pid;
+            uint32_t dir_logica;
+            uint32_t tamanio;
+            recv(socket, &pid,        sizeof(uint32_t), MSG_WAITALL);
+            recv(socket, &dir_logica, sizeof(uint32_t), MSG_WAITALL);
+            recv(socket, &tamanio,    sizeof(uint32_t), MSG_WAITALL);
+
+           // Buscar el proceso para traducir dirección lógica a física
+            t_proceso* proceso = buscar_proceso(pid);
+            if(proceso == NULL) {
+                t_op_code respuesta = RESP_ERROR;
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+                break;
+        }
+
+            // Traducir dirección lógica a física usando la tabla de segmentos
+            uint32_t num_segmento   = dir_logica / segment_max_size;
+            uint32_t desplazamiento = dir_logica % segment_max_size;
+
+            t_segmento* seg = NULL;
+            for(int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
+                t_segmento* s = list_get(proceso->tabla_segmentos, i);
+                if((uint32_t)s->id == num_segmento) {
+                    seg = s;
+                    break;
+                }
+            }
+
+            if(seg == NULL) {
+                log_error(logger, "## PID: %d - Segmento %d no encontrado", pid, num_segmento);
+                t_op_code respuesta = RESP_ERROR;
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+                break;
+            }
+
+            uint32_t dir_fisica = seg->base + desplazamiento;
+
+            // Buscar el MS y leer
+            uint32_t offset_interno = 0;
+            int socket_ms = obtener_socket_ms(dir_fisica, &offset_interno);
+
+            if(socket_ms == -1) {
+                log_error(logger, "## PID: %d - No se encontró MS para dirección %d", pid, dir_fisica);
+                t_op_code respuesta = RESP_ERROR;
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+                break;
+            }
+
+            enviar_operacion(socket_ms, MSTICK_LEER);
+            send(socket_ms, &offset_interno, sizeof(uint32_t), 0);
+            send(socket_ms, &tamanio,        sizeof(uint32_t), 0);
+
+            void* datos = malloc(tamanio);
+            recv(socket_ms, datos, tamanio, MSG_WAITALL);
+
+            log_info(logger, "## PID: %d - Lectura - Dir. Física: %d - Tamaño: %d", pid, dir_fisica, tamanio);
+
+            enviar_buffer(socket, datos, tamanio);
+            free(datos);
+            break;
+        }
+        
+        case SCHED_MEM_ESCRIBIR: {
+            uint32_t pid;
+            uint32_t dir_logica;
+            recv(socket, &pid,        sizeof(uint32_t), MSG_WAITALL);
+            recv(socket, &dir_logica, sizeof(uint32_t), MSG_WAITALL);
+
+            int tamanio;
+            void* datos = recibir_buffer(&tamanio, socket);
+
+            t_proceso* proceso = buscar_proceso(pid);
+            if(proceso == NULL) {
+                t_op_code respuesta = RESP_ERROR;
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+                free(datos);
+                break;
+            }
+
+            uint32_t num_segmento   = dir_logica / segment_max_size;
+            uint32_t desplazamiento = dir_logica % segment_max_size;
+
+            t_segmento* seg = NULL;
+            for(int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
+                t_segmento* s = list_get(proceso->tabla_segmentos, i);
+                if((uint32_t)s->id == num_segmento) {
+                    seg = s;
+                    break;
+                }
+            }
+
+            if(seg == NULL) {
+                log_error(logger, "## PID: %d - Segmento %d no encontrado", pid, num_segmento);
+                t_op_code respuesta = RESP_ERROR;
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+                free(datos);
+                break;
+            }
+
+            uint32_t dir_fisica = seg->base + desplazamiento;
+
+            uint32_t offset_interno = 0;
+            int socket_ms = obtener_socket_ms(dir_fisica, &offset_interno);
+
+            if(socket_ms == -1) {
+                log_error(logger, "## PID: %d - No se encontró MS para dirección %d", pid, dir_fisica);
+                t_op_code respuesta = RESP_ERROR;
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+                free(datos);
+                break;
+            }
+
+            enviar_operacion(socket_ms, MSTICK_ESCRIBIR);
+            send(socket_ms, &offset_interno, sizeof(uint32_t), 0);
+            send(socket_ms, &tamanio,        sizeof(uint32_t), 0);
+            send(socket_ms, datos,           tamanio,          0);
+
+            t_op_code confirmacion;
+            recv(socket_ms, &confirmacion, sizeof(t_op_code), MSG_WAITALL);
+
+            log_info(logger, "## PID: %d - Escritura - Dir. Física: %d - Tamaño: %d", pid, dir_fisica, tamanio);
+
+            t_op_code respuesta = RESP_OK;
+            send(socket, &respuesta, sizeof(t_op_code), 0);
+            free(datos);
+            break;
+        }
+        case SCHED_SUSPENDER_PROCESO: {
+            uint32_t pid;
+            recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+            t_proceso* proceso = buscar_proceso(pid);
+            if(proceso == NULL) {
+                t_op_code respuesta = RESP_ERROR;
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+                break;
+            }
+
+            suspender_proceso(proceso);
+
+            t_op_code respuesta = RESP_OK;
+            send(socket, &respuesta, sizeof(t_op_code), 0);
+            break;
+        }
+
+        case SCHED_DESSUSPENDER_PROCESO: {
+            uint32_t pid;
+            recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+            t_proceso* proceso = buscar_proceso(pid);
+            if(proceso == NULL) {
+                t_op_code respuesta = RESP_ERROR;
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+                break;
+            }
+
+            dessuspender_proceso(proceso);
+
+            t_op_code respuesta = RESP_OK;
             send(socket, &respuesta, sizeof(t_op_code), 0);
             break;
         }

@@ -24,6 +24,10 @@ extern char* allocation_strategy; // BEST o WORST
 extern int compaction_delay;      
 extern uint32_t memoria_total_sistema; // Crece cuando se conectan Memory Sticks
 
+extern int socket_swap;
+extern int swap_block_size;
+extern int swap_file_size;
+
 // ─── ESTRUCTURAS ───────────────────────────────────────────────────────────
 
 // Define un espacio vacío en la memoria principal
@@ -64,6 +68,8 @@ void registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamañ
 bool crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño);
 void eliminar_segmento(t_proceso* proceso, int id_segmento);
 void compactar_memoria();
+void suspender_proceso(t_proceso* proceso);
+void dessuspender_proceso(t_proceso* proceso);
 
 // ─── FUNCIONES DE OTROS MÓDULOS ────────────────────────────────────────────
 
@@ -78,6 +84,7 @@ void finalizar_proceso(uint32_t pid);
 
 // cpu.c
 void atender_cpu(int socket);
+int obtener_socket_ms(uint32_t direccion_fisica, uint32_t* offset_interno);
 
 // scheduler.c
 void atender_scheduler(int socket);

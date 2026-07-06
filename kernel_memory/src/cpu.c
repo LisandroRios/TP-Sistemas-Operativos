@@ -53,6 +53,14 @@ void atender_cpu(int socket) {
             t_op_code respuesta = MEM_RESPUESTA_CONTEXTO; 
             send(socket, &respuesta, sizeof(t_op_code), 0);
             enviar_buffer(socket, &(proceso->registros), sizeof(t_registros)); 
+             pthread_mutex_lock(&mutex_procesos);
+            int cant_segmentos = list_size(proceso->tabla_segmentos);
+            send(socket, &cant_segmentos, sizeof(int), 0);
+            for(int i = 0; i < cant_segmentos; i++) {
+                t_segmento* seg = list_get(proceso->tabla_segmentos, i);
+                send(socket, seg, sizeof(t_segmento), 0);
+            }
+            pthread_mutex_unlock(&mutex_procesos);
             break;
         }
 
@@ -73,7 +81,7 @@ void atender_cpu(int socket) {
             }
 
             char* instruccion = proceso->instrucciones[pc];
-            log_info(logger, "## PID: %d - FETCH - Program Counter: %d - Instrucción: %s", pid, pc, instruccion);
+            log_info(logger, "## PID: %d - Obtener instrucción: %d - Instrucción: %s", pid, pc, instruccion);
 
             t_op_code respuesta = MEM_RESPUESTA_INSTRUCCION; 
             send(socket, &respuesta, sizeof(t_op_code), 0);
@@ -170,6 +178,29 @@ void atender_cpu(int socket) {
             }
             
             free(datos_a_escribir);
+            break;
+        }
+        case CPU_GUARDAR_CONTEXTO: {
+            uint32_t pid;
+            recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+            int size_buffer;
+            void* buffer = recibir_buffer(&size_buffer, socket);
+
+            t_proceso* proceso = buscar_proceso(pid);
+            if(proceso != NULL) {
+                pthread_mutex_lock(&mutex_procesos);
+                memcpy(&(proceso->registros), buffer, sizeof(t_registros));
+                pthread_mutex_unlock(&mutex_procesos);
+                log_info(logger, "## PID: %d - Contexto guardado correctamente", pid);
+            } else {
+                log_error(logger, "Error al guardar contexto: PID %d no encontrado", pid);
+            }
+
+            free(buffer);
+
+            t_op_code respuesta = RESP_OK;
+            send(socket, &respuesta, sizeof(t_op_code), 0);
             break;
         }
 

@@ -65,18 +65,27 @@ void* manejarCliente(void* arg) {
 // --------- MAIN ------------ 
 
 int main(int argc, char* argv[]) {
+    printf("ya lei 4");
     
     t_config* config = config_create(argv[1]);
     scriptPathInicial = argv[2]; 
 
     char* nivelLog               = config_get_string_value(config, "LOG_LEVEL");
+    printf("ya lei 1");
     char* puertoEscucha          = config_get_string_value(config, "PUERTO_ESCUCHA");
+    printf("ya lei 2");
     char* ipKernelMemory         = config_get_string_value(config, "IP_KERNEL_MEMORY");
+    printf("ya lei 3");
     char* puertoKernelMemory     = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
+    printf("ya lei 4");
     algoritmoActual              = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
+    printf("ya lei 5");
     rrQuantum                    = config_get_int_value(config, "RR_QUANTUM"); 
+    printf("ya lei 6");
     char* conDesalojoStr         = config_get_string_value(config, "QUEUE_PREEMPTION");
+    printf("ya lei 7");
     bool conDesalojo             = strcmp(conDesalojoStr, "TRUE") == 0;
+    
 
     if(strcmp(algoritmoActual, "CMN") == 0) {
         algoritmoColas = config_get_array_value(config, "QUEUES_ALGORITHMS");
