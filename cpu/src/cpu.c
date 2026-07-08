@@ -52,8 +52,13 @@ void conectar_servidores() {
     fd_kernel_dispatch = crear_conexion(ip_kernel, puerto_kernel);
 
     if (fd_kernel_dispatch != -1) {
-        // Handshake: el scheduler espera HANDSHAKE_CPU y luego envía el ID asignado
+        // Handshake: el scheduler usa recibirHandshake() que manda HANDSHAKE_OK automático,
+        // y luego manda el ID asignado por separado.
         enviar_operacion(fd_kernel_dispatch, HANDSHAKE_CPU);
+        // 1) Leer y descartar el HANDSHAKE_OK que manda recibirHandshake()
+        uint32_t handshake_ok;
+        recv(fd_kernel_dispatch, &handshake_ok, sizeof(uint32_t), MSG_WAITALL);
+        // 2) Ahora sí leer el ID asignado
         uint32_t id_asignado;
         recv(fd_kernel_dispatch, &id_asignado, sizeof(uint32_t), MSG_WAITALL);
         log_info(logger_cpu, "## Conectado a Kernel Scheduler (dispatch) - ID asignado: %d", id_asignado);
@@ -166,13 +171,14 @@ void ciclo_de_instruccion(t_contexto* contexto) {
         if (hay_interrupcion()) {
             log_info(logger_cpu, "## Interrupción recibida");
             pthread_mutex_lock(&mutex_interrupcion);
+            uint32_t motivo = motivo_interrupcion_pendiente;
             interrupcion_pendiente = false;
             pthread_mutex_unlock(&mutex_interrupcion);
-            //TODO:devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, motivo_interrupcion_pendiente, NULL);
-            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, MOTIVO_COMPACTACION, NULL);
+            //devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, motivo_interrupcion_pendiente, NULL);
+            //devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, MOTIVO_COMPACTACION, NULL);
+            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, motivo, NULL);
             proceso_activo = false;
         }
-
     cleanup:
         if (partes != NULL) {
             string_array_destroy(partes);
@@ -204,15 +210,30 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
         case MUTEX_CREATE_INS:
         case MUTEX_LOCK_INS:
         case MUTEX_UNLOCK_INS:
-        case MEM_ALLOC:
-        case MEM_FREE:
+            gestionar_syscalls(contexto, CPU_SYSCALL_MUTEX, partes);
+            *modifico_pc = true;
+            break;
+
         case SLEEP:
         case STDOUT:
         case STDIN:
-        case INIT_PROC:
-        case EXIT:
-            gestionar_syscalls(contexto, CPU_PROCESO_DESALOJADO, partes);
+            gestionar_syscalls(contexto, CPU_SYSCALL_IO, partes);
             *modifico_pc = true;
+            break;
+
+        case INIT_PROC:
+            gestionar_syscalls(contexto, CPU_SYSCALL_INIT_PROC, partes);
+            *modifico_pc = true;
+            break;
+
+        case EXIT:
+            gestionar_syscalls(contexto, CPU_PROCESO_DESALOJADO, partes); // con motivo EXIT
+            *modifico_pc = true;
+            break;
+        case MEM_ALLOC:
+        case MEM_FREE:
+            gestionar_syscalls(contexto, CPU_PROCESO_DESALOJADO, partes);
+            *modifico_pc = true; // el PC ya fue incrementado dentro de gestionar_syscalls
             break;
 
         default:

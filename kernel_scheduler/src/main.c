@@ -71,19 +71,12 @@ int main(int argc, char* argv[]) {
     scriptPathInicial = argv[2]; 
 
     char* nivelLog               = config_get_string_value(config, "LOG_LEVEL");
-    printf("ya lei 1");
     char* puertoEscucha          = config_get_string_value(config, "PUERTO_ESCUCHA");
-    printf("ya lei 2");
     char* ipKernelMemory         = config_get_string_value(config, "IP_KERNEL_MEMORY");
-    printf("ya lei 3");
     char* puertoKernelMemory     = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
-    printf("ya lei 4");
     algoritmoActual              = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
-    printf("ya lei 5");
     rrQuantum                    = config_get_int_value(config, "RR_QUANTUM"); 
-    printf("ya lei 6");
     char* conDesalojoStr         = config_get_string_value(config, "QUEUE_PREEMPTION");
-    printf("ya lei 7");
     bool conDesalojo             = strcmp(conDesalojoStr, "TRUE") == 0;
     
 
@@ -117,10 +110,6 @@ int main(int argc, char* argv[]) {
     }
     log_info(logger, "## Conectado a Kernel Memory");
 
-    // Lanzamos el hilo que escucha mensajes de Kernel Memory
-    pthread_t hiloKM;
-    pthread_create(&hiloKM, NULL, escucharKernelMemory, NULL);
-    pthread_detach(hiloKM);
 
     // Levantar el servidor para CPUs e IO
     int socketServidor = iniciar_servidor(puertoEscucha);
@@ -138,7 +127,24 @@ int main(int argc, char* argv[]) {
 
     // Creamos proceso principal
     t_pcb* procesoPrincipal = crearPcb(0, scriptPathInicial, PRIORIDAD_MAXIMA);
-    admitirProceso(scheduler, procesoPrincipal); 
+    // Notificar a Kernel Memory para que registre el proceso 0
+    enviar_operacion(socketKernelMemory, SCHED_CREAR_PROCESO);
+    send(socketKernelMemory, &procesoPrincipal->pid, sizeof(uint32_t), 0);
+    enviar_string(socketKernelMemory, scriptPathInicial);
+    // Esperar confirmación de KM
+    t_op_code resp_km;
+    recv(socketKernelMemory, &resp_km, sizeof(t_op_code), MSG_WAITALL);
+    if (resp_km != RESP_OK) {
+        log_error(logger, "## KM no pudo crear el proceso 0 (resp: %d)", resp_km);
+        return -1;
+    }
+
+    admitirProceso(scheduler, procesoPrincipal);
+
+    // Lanzamos el hilo que escucha mensajes de Kernel Memory DESPUÉS del handshake inicial
+    pthread_t hiloKM;
+    pthread_create(&hiloKM, NULL, escucharKernelMemory, NULL);
+    pthread_detach(hiloKM);
 
     // Lanzamos el hilo del dispatcher
     pthread_create(&hiloDispatcher, NULL, dispatcher, NULL);

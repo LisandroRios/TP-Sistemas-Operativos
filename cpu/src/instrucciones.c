@@ -285,5 +285,5 @@ void gestionar_syscalls(t_contexto* contexto, t_op_code motivo_op, char** partes
     // incrementar PC antes de devolver el contexto, así el Kernel sabe de dónde reanudar
     contexto->registros.PC++;
     log_info(logger_cpu, "PID: %d - Salida por Syscall: %s", contexto->pid, partes[0]);
-    devolver_al_kernel(contexto, motivo_op, MOTIVO_EXIT, partes);
+    
 }
