@@ -1,7 +1,15 @@
-#include "planificador.h"
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
+#include <pthread.h>
+#include <utils/utils.h>
+
+
+#include "main.h"
+#include "manejoDeCpu.h"
+#include "manejoDeIO.h"
+#include "planificador.h"
+#include "semaforos.h"
+#include "manejoDeKM.h"
 
 void inicializarScheduler(bool conDesalojo, int cantColas, char** algoritmoColas) {
     scheduler = malloc(sizeof(t_scheduler));

@@ -161,10 +161,13 @@ void* handler_cliente(void* arg) {
             // para leer/escribir bloques durante la suspensión
             return NULL;
         }
-        case HANDSHAKE_KERNEL_SCHEDULER:
+        case HANDSHAKE_KERNEL_SCHEDULER: {
             log_info(logger, "## SCHEDULER Conectado");
+            t_op_code ok = HANDSHAKE_OK;
+            send(socket, &ok, sizeof(t_op_code), 0);
             atender_scheduler(socket);
-            return NULL;     
+            return NULL;
+        }     
         default:
             log_error(logger, "Handshake desconocido: %d", codigo);
             close(socket);

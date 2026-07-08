@@ -1,6 +1,15 @@
-#include "semaforos.h"
 #include <stdlib.h>
 #include <string.h>
+#include <pthread.h>
+#include <utils/utils.h>
+
+
+#include "main.h"
+#include "manejoDeCpu.h"
+#include "manejoDeIO.h"
+#include "planificador.h"
+#include "semaforos.h"
+#include "manejoDeKM.h"
 
 void crearMutex(char* nombre) {
     t_mutex* mutex      = malloc(sizeof(t_mutex));
