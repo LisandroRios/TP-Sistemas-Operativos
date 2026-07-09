@@ -3,6 +3,7 @@
 
 # CLion files
 .idea/
+.
 
 # Log files
 *.log

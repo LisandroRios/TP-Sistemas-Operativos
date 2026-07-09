@@ -141,7 +141,7 @@ int main(int argc, char* argv[]) {
 
     // Creamos proceso principal
     t_pcb* procesoPrincipal = crearPcb(0, scriptPathInicial, PRIORIDAD_MAXIMA);
-    scheduler -> nextPid = 0;
+    scheduler -> nextPid = 1;
     // Notificar a Kernel Memory para que registre el proceso 0
     pthread_mutex_lock(&mutexSocketKM);
     enviar_operacion(socketKernelMemory, SCHED_CREAR_PROCESO);

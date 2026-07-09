@@ -31,8 +31,13 @@ int main(int argc, char* argv[]) {
     log_info(logger, "## Conectado a Kernel Scheduler");
 
     // Handshake: le avisamos al Scheduler que somos un módulo IO
-    enviar_operacion(socketScheduler, HANDSHAKE_IO);
-    log_info(logger, "Handshake enviado al Scheduler");
+    // (usa realizarHandshake, que espera y consume el HANDSHAKE_OK de respuesta;
+    // si no se lee esa respuesta acá, queda pendiente en el socket y desalinea
+    // en 1 campo todas las lecturas siguientes del loop principal)
+    if (realizarHandshake(socketScheduler, HANDSHAKE_IO, logger) < 0) {
+        log_error(logger, "Fallo el handshake con el Scheduler");
+        return -1;
+    }
 
     // También le mandamos el tipo (SLEEP, STDIN o STDOUT)
     // para que el Scheduler sepa qué tipo de IO somos
