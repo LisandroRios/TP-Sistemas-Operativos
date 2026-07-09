@@ -27,6 +27,7 @@ extern uint32_t memoria_total_sistema; // Crece cuando se conectan Memory Sticks
 extern int socket_swap;
 extern int swap_block_size;
 extern int swap_file_size;
+extern int socket_notif_scheduler;
 
 // ─── ESTRUCTURAS ───────────────────────────────────────────────────────────
 

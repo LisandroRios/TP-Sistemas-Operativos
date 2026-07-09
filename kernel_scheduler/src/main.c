@@ -111,6 +111,19 @@ int main(int argc, char* argv[]) {
     }
     log_info(logger, "## Conectado a Kernel Memory");
 
+    // Segunda conexión dedicada a notificaciones asincrónicas de Kernel Memory
+    // (compactación, memoria corrupta), separada del socket de pedidos síncronos.
+    socketNotifKernelMemory = crear_conexion(ipKernelMemory, puertoKernelMemory);
+    if (socketNotifKernelMemory < 0) {
+        log_error(logger, "No se pudo abrir el socket de notificaciones con Kernel Memory");
+        return -1;
+    }
+    if (realizarHandshake(socketNotifKernelMemory, HANDSHAKE_KERNEL_SCHEDULER_NOTIF, logger) < 0) {
+        log_error(logger, "Fallo el handshake del socket de notificaciones con Kernel Memory");
+        close(socketNotifKernelMemory);
+        return -1;
+    }
+    log_info(logger, "## Conectado a Kernel Memory (canal de notificaciones)");
 
     // Levantar el servidor para CPUs e IO
     int socketServidor = iniciar_servidor(puertoEscucha);

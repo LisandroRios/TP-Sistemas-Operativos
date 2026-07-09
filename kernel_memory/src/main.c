@@ -22,6 +22,7 @@ uint32_t memoria_total_sistema;// NUEVA
 int socket_swap = -1;
 int swap_block_size = 0;
 int swap_file_size = 0;
+int socket_notif_scheduler = -1;
 
 
 int main(int argc, char* argv[]) {
@@ -167,7 +168,16 @@ void* handler_cliente(void* arg) {
             send(socket, &ok, sizeof(t_op_code), 0);
             atender_scheduler(socket);
             return NULL;
-        }     
+        }
+        case HANDSHAKE_KERNEL_SCHEDULER_NOTIF: {
+            socket_notif_scheduler = socket;
+            log_info(logger, "## Scheduler conectado (canal de notificaciones) - FD: %d", socket);
+            t_op_code ok = HANDSHAKE_OK;
+            send(socket, &ok, sizeof(t_op_code), 0);
+            // El hilo termina pero el socket queda vivo: se usa más adelante
+            // para empujar notificaciones (compactación, memoria corrupta).
+            return NULL;
+        }
         default:
             log_error(logger, "Handshake desconocido: %d", codigo);
             close(socket);
