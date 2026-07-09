@@ -149,7 +149,8 @@ void ciclo_de_instruccion(t_contexto* contexto) {
         // 3) EXECUTE
         bool modifico_pc = false;
         bool seg_fault = false;
-        execute(codigo, partes, contexto, &modifico_pc, &seg_fault);
+        bool debe_ceder_cpu = false;
+        execute(codigo, partes, contexto, &modifico_pc, &seg_fault, &debe_ceder_cpu);
 
         if (seg_fault) { //valido q no sea segfault
             proceso_activo = false;
@@ -167,15 +168,22 @@ void ciclo_de_instruccion(t_contexto* contexto) {
             goto cleanup;
         }
 
-        // 4) CHECK INTERRUPT
+        // La syscall recien ejecutada bloqueo al proceso (IO) o lo desalojo (MUTEX_LOCK
+        // que encontro el mutex ocupado): hay que devolver el control al Kernel Scheduler
+        // y dejar de fetchear instrucciones de esta PID.
+        if (debe_ceder_cpu) {
+            proceso_activo = false;
+            goto cleanup;
+        }
+
+        // 4) CHECK INTERRUPT (solo tiene sentido si el proceso sigue activo en esta CPU)
+        chequear_interrupcion_no_bloqueante();
         if (hay_interrupcion()) {
             log_info(logger_cpu, "## Interrupción recibida");
             pthread_mutex_lock(&mutex_interrupcion);
             uint32_t motivo = motivo_interrupcion_pendiente;
             interrupcion_pendiente = false;
             pthread_mutex_unlock(&mutex_interrupcion);
-            //devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, motivo_interrupcion_pendiente, NULL);
-            //devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, MOTIVO_COMPACTACION, NULL);
             devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, motivo, NULL);
             proceso_activo = false;
         }
@@ -187,11 +195,12 @@ void ciclo_de_instruccion(t_contexto* contexto) {
     }
 }
 
-// excecute 
+// excecute
 void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
-                           bool* modifico_pc, bool* seg_fault) {
+                           bool* modifico_pc, bool* seg_fault, bool* debe_ceder_cpu) {
     *modifico_pc = false;
     *seg_fault   = false;
+    *debe_ceder_cpu = false;
 
     switch (codigo) {
         // Instrucciones que resuelve la CPU sin acceso a memoria
@@ -206,24 +215,36 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
         case MOV_OUT:  *seg_fault = ejecutar_mov_out(partes[1], contexto);  break;
         case COPY_MEM: *seg_fault = ejecutar_copy_mem(partes[1], contexto); break;
 
-        // Syscalls -> desalojan la CPU (el PC ya fue incrementado dentro de gestionar_syscalls)
+        // MUTEX_CREATE/MUTEX_UNLOCK nunca bloquean al proceso: sigue en la misma CPU.
         case MUTEX_CREATE_INS:
-        case MUTEX_LOCK_INS:
         case MUTEX_UNLOCK_INS:
             gestionar_syscalls(contexto, CPU_SYSCALL_MUTEX, partes);
             *modifico_pc = true;
+            *debe_ceder_cpu = false;
             break;
 
+        // MUTEX_LOCK puede o no bloquear: solo el Scheduler lo sabe (depende de si el
+        // mutex estaba libre u ocupado), asi que esperamos su confirmacion explicita.
+        case MUTEX_LOCK_INS:
+            gestionar_syscalls(contexto, CPU_SYSCALL_MUTEX, partes);
+            *modifico_pc = true;
+            *debe_ceder_cpu = esperar_confirmacion_mutex_lock(contexto);
+            break;
+
+        // SLEEP/STDIN/STDOUT siempre bloquean al proceso: la CPU cede el control.
         case SLEEP:
         case STDOUT:
         case STDIN:
             gestionar_syscalls(contexto, CPU_SYSCALL_IO, partes);
             *modifico_pc = true;
+            *debe_ceder_cpu = true;
             break;
 
+        // INIT_PROC no bloquea al proceso padre: sigue ejecutando en la misma CPU.
         case INIT_PROC:
             gestionar_syscalls(contexto, CPU_SYSCALL_INIT_PROC, partes);
             *modifico_pc = true;
+            *debe_ceder_cpu = false;
             break;
 
         case EXIT:
@@ -391,4 +412,69 @@ bool hay_interrupcion() {
     resultado = interrupcion_pendiente;
     pthread_mutex_unlock(&mutex_interrupcion);
     return resultado;
+}
+
+// Chequeo NO bloqueante de fd_kernel_dispatch: si el Kernel Scheduler mando una
+// SCHED_INTERRUPCION_CPU, la levantamos y la guardamos para que el Check Interrupt
+// la vea. Si no hay nada esperando, recv con MSG_DONTWAIT vuelve al instante sin bloquear
+// (mismo fd que usa el loop principal de main() para esperar SCHED_DESPACHAR_PROCESO,
+// pero nunca hay dos hilos leyendolo a la vez: todo pasa en el hilo de ciclo_de_instruccion).
+void chequear_interrupcion_no_bloqueante() {
+    t_op_code cod_op;
+    int n = recv(fd_kernel_dispatch, &cod_op, sizeof(t_op_code), MSG_DONTWAIT);
+    if (n <= 0) {
+        return; // nada pendiente (EAGAIN/EWOULDBLOCK) o conexion caida; no hacemos nada aca
+    }
+
+    if (cod_op == SCHED_INTERRUPCION_CPU) {
+        uint32_t pid_interrumpido;
+        uint32_t motivo;
+        recv(fd_kernel_dispatch, &pid_interrumpido, sizeof(uint32_t), MSG_WAITALL);
+        recv(fd_kernel_dispatch, &motivo, sizeof(uint32_t), MSG_WAITALL);
+
+        pthread_mutex_lock(&mutex_interrupcion);
+        interrupcion_pendiente = true;
+        motivo_interrupcion_pendiente = motivo;
+        pthread_mutex_unlock(&mutex_interrupcion);
+    } else {
+        log_warning(logger_cpu, "## Mensaje inesperado chequeando interrupciones: op=%d", cod_op);
+    }
+}
+
+// Espera bloqueante la confirmacion del Kernel Scheduler tras un MUTEX_LOCK: devuelve
+// true si el proceso quedo bloqueado (hay que ceder la CPU) o false si tomo el mutex
+// libremente (sigue ejecutando). Si en el medio llega una interrupcion entrelazada
+// (fin de quantum, desalojo por prioridad/compactacion mandado por otro hilo del
+// Scheduler), la drenamos y la dejamos pendiente para el proximo Check Interrupt.
+bool esperar_confirmacion_mutex_lock(t_contexto* contexto) {
+    while (1) {
+        t_op_code cod_op;
+        int n = recv(fd_kernel_dispatch, &cod_op, sizeof(t_op_code), MSG_WAITALL);
+        if (n <= 0) {
+            log_error(logger_cpu, "PID: %d - Se perdio la conexion con el Kernel Scheduler esperando confirmacion de MUTEX_LOCK", contexto->pid);
+            return false;
+        }
+
+        if (cod_op == SCHED_INTERRUPCION_CPU) {
+            uint32_t pid_interrumpido;
+            uint32_t motivo;
+            recv(fd_kernel_dispatch, &pid_interrumpido, sizeof(uint32_t), MSG_WAITALL);
+            recv(fd_kernel_dispatch, &motivo, sizeof(uint32_t), MSG_WAITALL);
+
+            pthread_mutex_lock(&mutex_interrupcion);
+            interrupcion_pendiente = true;
+            motivo_interrupcion_pendiente = motivo;
+            pthread_mutex_unlock(&mutex_interrupcion);
+            continue; // seguimos esperando la confirmacion real del mutex
+        }
+
+        if (cod_op == SCHED_RESP_MUTEX_LOCK) {
+            uint8_t bloqueo = 0;
+            recv(fd_kernel_dispatch, &bloqueo, sizeof(uint8_t), MSG_WAITALL);
+            return bloqueo != 0;
+        }
+
+        log_warning(logger_cpu, "PID: %d - Mensaje inesperado esperando confirmacion de MUTEX_LOCK: op=%d", contexto->pid, cod_op);
+        return false;
+    }
 }

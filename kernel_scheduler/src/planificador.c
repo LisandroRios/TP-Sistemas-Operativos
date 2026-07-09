@@ -179,7 +179,7 @@ void* timerQuantum(void* arg) {
     int socketCpu = args->socketCpu;
     free(args);
 
-    usleep(rrQuantum * 1000); // milisegs a microsegs
+    usleep(rrQuantum * 1000); 
 
 // Verificar que el proceso sigue ejecutando en esa CPU antes de interrumpir
     pthread_mutex_lock(&mutexCpusEjecutando);

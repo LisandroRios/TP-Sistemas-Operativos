@@ -8,7 +8,7 @@ void encolarCpu(int socketCliente);
 void manejarDesalojo(int socketCliente);
 void manejarInitProc(int socketCliente);
 void manejarSyscallIO(int socketCliente);
-void manejarSyscallMutex(int socketCliente);
+bool manejarSyscallMutex(int socketCliente);
 void finalizarProceso(t_pcb* pcb, char* motivoTexto);
 
 #endif 

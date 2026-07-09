@@ -21,15 +21,22 @@ void crearMutex(char* nombre) {
     log_info(logger, "## Mutex %s creado", nombre);
 }
 
-void lockMutex(t_pcb* pcb, char* nombre) {
+bool lockMutex(t_pcb* pcb, char* nombre) {
 
     t_mutex* mutex = buscarMutex(nombre);
+    if (mutex == NULL) {
+        log_error(logger, "## (%d) MUTEX_LOCK sobre mutex inexistente: %s", pcb->pid, nombre);
+        return false;
+    }
+
+    log_debug(logger, "## [DEBUG] (%d) intenta tomar Mutex %s - ownerPid actual: %d", pcb->pid, nombre, mutex->ownerPid);
 
     if(mutex->ownerPid == -1) {
         // mutex libre, lo tomamos
         mutex->ownerPid = pcb->pid;
         pcb->mutexHolding = strdup(nombre);
         log_info(logger, "## (%d) Toma el Mutex %s", pcb->pid, nombre);
+        return false;
     } else {
         // mutex ocupado, el proceso pasa a BLOCK
         pcb->estado = BLOCK;
@@ -38,18 +45,27 @@ void lockMutex(t_pcb* pcb, char* nombre) {
 
         // herencia de prioridades
         t_pcb* dueño = buscarPcb(mutex->ownerPid);
-        int prioridadDueño = (dueño->prioridadTemporal != -1) ? dueño->prioridadTemporal : dueño->prioridad;
-        
-        if(pcb->prioridad < prioridadDueño) {
-            dueño->prioridadTemporal = pcb->prioridad;
-            log_info(logger, "## %d Cambio de prioridad: %d - %d", dueño->pid, prioridadDueño, pcb->prioridad);
+        if (dueño == NULL) {
+            log_error(logger, "## Mutex %s con ownerPid %d inexistente en listaPcbs", nombre, mutex->ownerPid);
+        } else {
+            int prioridadDueño = (dueño->prioridadTemporal != -1) ? dueño->prioridadTemporal : dueño->prioridad;
+
+            if(pcb->prioridad < prioridadDueño) {
+                dueño->prioridadTemporal = pcb->prioridad;
+                log_info(logger, "## %d Cambio de prioridad: %d - %d", dueño->pid, prioridadDueño, pcb->prioridad);
+            }
         }
         log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pcb->pid);
+        return true;
     }
 }
 
 void unlockMutex(t_pcb* pcb, char* nombre) {
     t_mutex* mutex = buscarMutex(nombre);
+    if (mutex == NULL) {
+        log_error(logger, "## (%d) MUTEX_UNLOCK sobre mutex inexistente: %s", pcb->pid, nombre);
+        return;
+    }
 
     log_info(logger, "## (%d) Libera el Mutex %s", pcb->pid, nombre);
 

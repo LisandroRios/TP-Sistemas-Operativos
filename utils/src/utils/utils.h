@@ -35,6 +35,7 @@ typedef enum {
     CPU_SYSCALL_MUTEX,
     CPU_SYSCALL_INIT_PROC,
     SCHED_INTERRUPCION_CPU,
+    SCHED_RESP_MUTEX_LOCK, // Scheduler->CPU: confirmacion tras MUTEX_LOCK. Payload: uint8_t bloqueo (1=BLOCK, 0=tomo el mutex)
 
     /* Scheduler <-> Kernel Memory */
     SCHED_CREAR_PROCESO,

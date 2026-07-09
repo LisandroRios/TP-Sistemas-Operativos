@@ -23,8 +23,11 @@ void* manejarConexionCpu(int socketCliente) {
 
     encolarCpu(socketCliente);
     t_op_code op;
-    
+
     while((op = recibir_operacion(socketCliente)) != -1) {
+        bool liberaCpu = true; // por defecto, la mayoria de operaciones sí liberan la CPU
+        log_debug(logger, "## [DEBUG] CPU fd=%d - operacion recibida: %d", socketCliente, op);
+
         switch(op) {
             case CPU_PROCESO_DESALOJADO:
                 manejarDesalojo(socketCliente);
@@ -33,16 +36,20 @@ void* manejarConexionCpu(int socketCliente) {
                 manejarSyscallIO(socketCliente);
                 break;
             case CPU_SYSCALL_MUTEX:
-                manejarSyscallMutex(socketCliente);
+                liberaCpu = manejarSyscallMutex(socketCliente);
                 break;
             case CPU_SYSCALL_INIT_PROC:
                 manejarInitProc(socketCliente);
+                liberaCpu = false; // el proceso padre sigue ejecutando en esta CPU
                 break;
             default:
                 log_error(logger,  "interrupcion desconocida");
         }
 
-        encolarCpu(socketCliente);
+        log_debug(logger, "## [DEBUG] CPU fd=%d - libera=%d", socketCliente, liberaCpu);
+        if (liberaCpu) {
+            encolarCpu(socketCliente);
+        }
     }
 
     log_warning(logger, "## CPU desconectada");
@@ -65,6 +72,7 @@ void manejarDesalojo(int socketCliente) {
     uint32_t motivo;
     recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
     recv(socketCliente, &motivo, sizeof(uint32_t), MSG_WAITALL);
+    log_debug(logger, "## [DEBUG] Desalojo recibido - pid=%d motivo=%d", pid, motivo);
 
     // Sacamos a la CPU de la lista de CPUs ejecutando
     pthread_mutex_lock(&mutexCpusEjecutando);
@@ -80,33 +88,37 @@ void manejarDesalojo(int socketCliente) {
 
     t_pcb* pcb = buscarPcb(pid);
 
-    switch(motivo) {
-        case MOTIVO_FIN_QUANTUM:
-            log_info(logger, "## (%d) - Desalojado por fin de quantum", pid);
-            pcb->estado = READY;
-            log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pid);
-            encolarEnReady(pcb);
-            break;
+    if (pcb == NULL) {
+        log_error(logger, "## Desalojo recibido para un PID inexistente (%d), motivo %d - se ignora", pid, motivo);
+    } else {
+        switch(motivo) {
+            case MOTIVO_FIN_QUANTUM:
+                log_info(logger, "## (%d) - Desalojado por fin de quantum", pid);
+                pcb->estado = READY;
+                log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pid);
+                encolarEnReady(pcb);
+                break;
 
-        case MOTIVO_EXIT:
-            finalizarProceso(pcb, "EXIT");
-            break;
+            case MOTIVO_EXIT:
+                finalizarProceso(pcb, "EXIT");
+                break;
 
-        case MOTIVO_SEG_FAULT:
-            finalizarProceso(pcb, "SEG_FAULT");
-            break;
+            case MOTIVO_SEG_FAULT:
+                finalizarProceso(pcb, "SEG_FAULT");
+                break;
 
-        case MOTIVO_PRIORIDAD: // tenemos que definirlo para cuando nos llega que fue desalojado porque habia un proceso de mas prioridad.
-            log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pid);
-            encolarEnReady(pcb); // Lo volvemos a meter en READY
-            break;
-        case MOTIVO_COMPACTACION:
-            log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pid);
-            encolarAlPrincipioDeReady(pcb);
-            break;
+            case MOTIVO_PRIORIDAD: // tenemos que definirlo para cuando nos llega que fue desalojado porque habia un proceso de mas prioridad.
+                log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pid);
+                encolarEnReady(pcb); // Lo volvemos a meter en READY
+                break;
+            case MOTIVO_COMPACTACION:
+                log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pid);
+                encolarAlPrincipioDeReady(pcb);
+                break;
+        }
     }
 
-    // sin importar el motivo: si estamos compactando decrementamos el contador
+    // sin importar el motivo ni si el pcb existía: si estamos compactando decrementamos el contador
     pthread_mutex_lock(&mutexCompactacion);
     if(compactando) {
         cpusPendientesDesalojo--;
@@ -177,19 +189,28 @@ void manejarSyscallIO(int socketCliente) {
     uint8_t tipoIO;
     recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
     recv(socketCliente, &tipoIO, sizeof(uint8_t), MSG_WAITALL);
+    log_debug(logger, "## [DEBUG] SyscallIO recibida - pid=%d tipo=%d", pid, tipoIO);
 
     t_pcb* pcb = buscarPcb(pid);
+    if (pcb == NULL) {
+        log_error(logger, "## SyscallIO recibida para un PID inexistente (%d), tipo %d - se ignora", pid, tipoIO);
+        return;
+    }
 
     switch(tipoIO){
         case CPU_SCHED_SLEEP:{
             uint32_t tiempoSleep;
             recv(socketCliente, &tiempoSleep, sizeof(uint32_t), MSG_WAITALL);
-            
+
             pcb->estado = BLOCK;
-            pcb->blockedBy = "SLEEP";
+            pcb->blockedBy = strdup("SLEEP");
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
-            
+
             t_modulo_io* modulo = buscarModulo(SCHED_IO_SLEEP);
+            if (modulo == NULL) {
+                log_error(logger, "## (%d) Pidio SLEEP pero no hay modulo IO tipo SLEEP conectado", pid);
+                return;
+            }
             // Si está ocupado el módulo, mandamos el proceso a la cola, sino le mandamos la operacion
             if(modulo->ocupado) {
                 t_pedido_io* pedido = malloc(sizeof(t_pedido_io));
@@ -214,10 +235,14 @@ void manejarSyscallIO(int socketCliente) {
 
             pcb->estado = BLOCK;
             pcb->dirLogica = dirLogica;
-            pcb->blockedBy = "STDIN";
+            pcb->blockedBy = strdup("STDIN");
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
 
             t_modulo_io* moduloSTDIN = buscarModulo(SCHED_IO_STDIN);
+            if (moduloSTDIN == NULL) {
+                log_error(logger, "## (%d) Pidio STDIN pero no hay modulo IO tipo STDIN conectado", pid);
+                return;
+            }
             if(moduloSTDIN->ocupado) {
                 t_pedido_io* pedido  = malloc(sizeof(t_pedido_io));
                 pedido->pcb          = pcb;
@@ -240,7 +265,7 @@ void manejarSyscallIO(int socketCliente) {
             recv(socketCliente, &tamanio,       sizeof(uint32_t), MSG_WAITALL);
 
             pcb->estado = BLOCK;
-            pcb->blockedBy = "STDOUT";
+            pcb->blockedBy = strdup("STDOUT");
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
 
             // Enviamos datos a Kernel Memory
@@ -257,6 +282,11 @@ void manejarSyscallIO(int socketCliente) {
             pthread_mutex_unlock(&mutexSocketKM);
             // Mandamos datos al modulo IO
             t_modulo_io* moduloSTDOUT = buscarModulo(SCHED_IO_STDOUT);
+            if (moduloSTDOUT == NULL) {
+                log_error(logger, "## (%d) Pidio STDOUT pero no hay modulo IO tipo STDOUT conectado", pid);
+                free(datos);
+                return;
+            }
             if(moduloSTDOUT->ocupado) {
                 t_pedido_io* pedido = malloc(sizeof(t_pedido_io));
                 pedido->pcb         = pcb;
@@ -276,25 +306,47 @@ void manejarSyscallIO(int socketCliente) {
     }
 }
 
-void manejarSyscallMutex(int socketCliente) {
+bool manejarSyscallMutex(int socketCliente) {
     uint32_t pid;
     uint8_t tipo;
     recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
     recv(socketCliente, &tipo, sizeof(uint8_t), MSG_WAITALL);
     char* nombreMutex = recibir_string(socketCliente);
+    log_debug(logger, "## [DEBUG] SyscallMutex recibida - pid=%d tipo=%d mutex=%s", pid, tipo, nombreMutex);
 
     t_pcb* pcb = buscarPcb(pid);
+    if (pcb == NULL) {
+        log_error(logger, "## SyscallMutex recibida para un PID inexistente (%d)", pid);
+        if (tipo == MUTEX_LOCK) {
+            // La CPU va a estar esperando SCHED_RESP_MUTEX_LOCK: hay que contestarle
+            // igual para no dejarla colgada esperando una confirmación que nunca llegaría.
+            uint8_t bloqueoU8 = 0;
+            enviar_operacion(socketCliente, SCHED_RESP_MUTEX_LOCK);
+            send(socketCliente, &bloqueoU8, sizeof(uint8_t), 0);
+        }
+        free(nombreMutex);
+        return true; // estado ya inconsistente: no dejamos la CPU huérfana
+    }
 
+    // Default: MUTEX_CREATE y MUTEX_UNLOCK nunca bloquean al proceso, sigue en la
+    // misma CPU (igual que INIT_PROC) => no hay que liberarla/reencolarla.
+    bool liberaCpu = false;
     switch(tipo) {
         case MUTEX_CREATE:
             crearMutex(nombreMutex); // Se implementará en el módulo de Semáforos
             break;
-        case MUTEX_LOCK:
-            lockMutex(pcb, nombreMutex); // Se implementará en el módulo de Semáforos
+        case MUTEX_LOCK: {
+            bool bloqueo = lockMutex(pcb, nombreMutex); // true = quedó BLOCK, false = tomó el mutex
+            liberaCpu = bloqueo; // si bloqueó, SÍ hay que liberar/reencolar la CPU
+            uint8_t bloqueoU8 = bloqueo ? 1 : 0;
+            enviar_operacion(socketCliente, SCHED_RESP_MUTEX_LOCK);
+            send(socketCliente, &bloqueoU8, sizeof(uint8_t), 0);
             break;
+        }
         case MUTEX_UNLOCK:
             unlockMutex(pcb, nombreMutex); // Se implementará en el módulo de Semáforos
             break;
     }
     free(nombreMutex);
+    return liberaCpu;
 }

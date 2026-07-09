@@ -85,6 +85,7 @@ int main(int argc, char* argv[]) {
         // Avisarle al Scheduler que terminamos la IO
         // El Scheduler usa esto para mover el proceso de BLOCK a READY
         enviar_operacion(socketScheduler, IO_FIN_OPERACION);
+        send(socketScheduler, &pid, sizeof(u_int32_t), 0);
     }
 
 

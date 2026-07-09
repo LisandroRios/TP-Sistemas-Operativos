@@ -66,7 +66,15 @@ t_instruccion_code string_to_enum(char* nombre);
 bool es_registro_8bit(char* reg);
 uint32_t traducir_direccion(uint32_t direccion_logica, uint32_t tamaño_operacion, t_contexto* contexto, bool* seg_fault_out);
 void* hilo_escucha_interrupciones(void* arg);
-void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto, bool* modifico_pc, bool* seg_fault);
+void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto, bool* modifico_pc, bool* seg_fault, bool* debe_ceder_cpu);
+// Chequeo NO bloqueante (recv con MSG_DONTWAIT) de una interrupcion pendiente en fd_kernel_dispatch.
+// Reemplaza al hilo_escucha_interrupciones (que nunca se lanza) evitando el mismo problema
+// de condicion de carrera que ya resuelve recibir_opcode_km() para fd_memoria.
+void chequear_interrupcion_no_bloqueante();
+// Espera bloqueante la confirmacion SCHED_RESP_MUTEX_LOCK tras un MUTEX_LOCK.
+// Si en el medio llega una SCHED_INTERRUPCION_CPU, la drena y la deja pendiente
+// para el proximo Check Interrupt, sin perderla.
+bool esperar_confirmacion_mutex_lock(t_contexto* contexto);
 
 
 #endif

@@ -45,37 +45,44 @@ void* manejarConexionIO(int socketCliente) {
 void manejarFinIO(int socketIO) {
     uint32_t pid;
     recv(socketIO, &pid, sizeof(uint32_t), MSG_WAITALL);
+    log_debug(logger, "## [DEBUG] Fin de IO recibido - pid=%d", pid);
 
     t_pcb* pcb = buscarPcb(pid);
 
-    // Si el proceso estaba bloqueado por STDIN, le debe mandar el buffer a kernelMemory
-    // Si era SLEEP o STDOUT solo tiene que ponerlos en ready nuevamente
-    if(strcmp(pcb->blockedBy, "STDIN") == 0) {
-        int tamanio;
-        void* bytes = recibir_buffer(&tamanio, socketIO);
+    if (pcb == NULL) {
+        log_error(logger, "## Fin de IO recibido para un PID inexistente (%d), se ignora la transicion", pid);
+    } else {
+        // Si el proceso estaba bloqueado por STDIN, le debe mandar el buffer a kernelMemory
+        // Si era SLEEP o STDOUT solo tiene que ponerlos en ready nuevamente
+        if(strcmp(pcb->blockedBy, "STDIN") == 0) {
+            int tamanio;
+            void* bytes = recibir_buffer(&tamanio, socketIO);
 
-        pthread_mutex_lock(&mutexSocketKM);
-        t_op_code codigoOp = CPU_MEM_ESCRIBIR;
-        send(socketKernelMemory, &codigoOp, sizeof(t_op_code), 0);
-        send(socketKernelMemory, &pid, sizeof(uint32_t), 0);
-        send(socketKernelMemory, &pcb->dirLogica, sizeof(uint32_t), 0);
-        enviar_buffer(socketKernelMemory, bytes, tamanio);
-        pthread_mutex_unlock(&mutexSocketKM);
-        free(bytes);
-    } 
+            pthread_mutex_lock(&mutexSocketKM);
+            t_op_code codigoOp = CPU_MEM_ESCRIBIR;
+            send(socketKernelMemory, &codigoOp, sizeof(t_op_code), 0);
+            send(socketKernelMemory, &pid, sizeof(uint32_t), 0);
+            send(socketKernelMemory, &pcb->dirLogica, sizeof(uint32_t), 0);
+            enviar_buffer(socketKernelMemory, bytes, tamanio);
+            pthread_mutex_unlock(&mutexSocketKM);
+            free(bytes);
+        }
 
-    // Pasamos proceso a ready
-    pcb->estado = READY;
-    pcb->blockedBy = NULL;
-    log_info(logger, "## (%d) finalizó IO y pasa a READY / SUSP. READY", pid);
+        // Pasamos proceso a ready
+        free(pcb->blockedBy);
+        pcb->estado = READY;
+        pcb->blockedBy = NULL;
+        log_info(logger, "## (%d) finalizó IO y pasa a READY / SUSP. READY", pid);
+        encolarEnReady(pcb);
+    }
 
-    pcb->blockedBy = NULL;
-    log_info(logger, "## (%d) finalizó IO", pid);
-    encolarEnReady(pcb);
-
-    // Vemos si algun otro proceso esta esperando ese IO
+    // Vemos si algun otro proceso esta esperando ese IO (corre siempre, haya o no pcb)
     t_modulo_io* modulo = buscarModuloPorSocket(socketIO);
-    
+    if (modulo == NULL) {
+        log_error(logger, "## No se encontro el modulo IO para el socket %d", socketIO);
+        return;
+    }
+
     if(!queue_is_empty(modulo->cola)) {
         t_pedido_io* siguiente  = queue_pop(modulo->cola);
         t_pcb* pcbSiguiente     = siguiente->pcb;

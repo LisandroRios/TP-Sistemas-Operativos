@@ -38,8 +38,9 @@ int main(int argc, char* argv[]) {
         if (op != SCHED_DESPACHAR_PROCESO) {
             // Puede ser una interrupción que llegó mientras esperábamos proceso
             if (op == SCHED_INTERRUPCION_CPU) {
-                uint32_t pid_ignorado;
+                uint32_t pid_ignorado, motivo_ignorado;
                 recv(fd_kernel_dispatch, &pid_ignorado, sizeof(uint32_t), MSG_WAITALL);
+                recv(fd_kernel_dispatch, &motivo_ignorado, sizeof(uint32_t), MSG_WAITALL);
                 log_info(logger_cpu, "CPU %s: interrupción descartada (sin proceso activo)", cpu_id);
             } else {
                 log_warning(logger_cpu, "CPU %s: operación inesperada del Scheduler: %d", cpu_id, op);
