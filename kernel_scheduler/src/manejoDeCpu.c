@@ -111,7 +111,7 @@ void manejarDesalojo(int socketCliente) {
     if(compactando) {
         cpusPendientesDesalojo--;
         if(cpusPendientesDesalojo == 0) {
-            enviar_operacion(socketKernelMemory, RESP_OK);
+            enviar_operacion(socketNotifKernelMemory, RESP_OK);
         }
     }
     pthread_mutex_unlock(&mutexCompactacion);
@@ -128,10 +128,16 @@ void manejarInitProc(int socketCliente) {
     t_pcb* nuevoPcb = crearPcb(scheduler->nextPid++, scriptPath, prioridad);
 
     // Avisamos a kernelMemory
+    pthread_mutex_lock(&mutexSocketKM);
     enviar_operacion(socketKernelMemory, SCHED_CREAR_PROCESO);
     send(socketKernelMemory, &nuevoPcb->pid, sizeof(uint32_t), 0);
     enviar_string(socketKernelMemory, scriptPath);
-
+    t_op_code resp_km;
+    recv(socketKernelMemory, &resp_km, sizeof(t_op_code), MSG_WAITALL);
+    pthread_mutex_unlock(&mutexSocketKM);
+    if (resp_km != RESP_OK) {
+        log_error(logger, "## KM no pudo crear el proceso %d (resp: %d)", nuevoPcb->pid, resp_km);
+    }
     // Admitimos el proceso nuevo
     admitirProceso(scheduler, nuevoPcb);
 
@@ -147,8 +153,15 @@ void finalizarProceso(t_pcb* pcb, char* motivoTexto) {
         unlockMutex(pcb, pcb->mutexHolding);
     }
 
+    pthread_mutex_lock(&mutexSocketKM);
     enviar_operacion(socketKernelMemory, SCHED_FINALIZAR_PROCESO);
     send(socketKernelMemory, &pcb->pid, sizeof(uint32_t), 0);
+    t_op_code resp_km;
+    recv(socketKernelMemory, &resp_km, sizeof(t_op_code), MSG_WAITALL);
+    pthread_mutex_unlock(&mutexSocketKM);
+    if (resp_km != RESP_OK) {
+        log_error(logger, "## KM no pudo finalizar el proceso %d (resp: %d)", pcb->pid, resp_km);
+    }
 
     eliminarPcb(pcb->pid);
 
@@ -231,6 +244,7 @@ void manejarSyscallIO(int socketCliente) {
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
 
             // Enviamos datos a Kernel Memory
+            pthread_mutex_lock(&mutexSocketKM);
             t_op_code codigoOp = SCHED_MEM_LEER;
             send(socketKernelMemory, &codigoOp,     sizeof(t_op_code), 0);
             send(socketKernelMemory, &pid,          sizeof(uint32_t),  0);
@@ -240,7 +254,7 @@ void manejarSyscallIO(int socketCliente) {
             // Recibimos datos de Kernel Memory
             int size;
             void* datos = recibir_buffer(&size, socketKernelMemory);
-
+            pthread_mutex_unlock(&mutexSocketKM);
             // Mandamos datos al modulo IO
             t_modulo_io* moduloSTDOUT = buscarModulo(SCHED_IO_STDOUT);
             if(moduloSTDOUT->ocupado) {

@@ -54,11 +54,13 @@ void manejarFinIO(int socketIO) {
         int tamanio;
         void* bytes = recibir_buffer(&tamanio, socketIO);
 
+        pthread_mutex_lock(&mutexSocketKM);
         t_op_code codigoOp = CPU_MEM_ESCRIBIR;
         send(socketKernelMemory, &codigoOp, sizeof(t_op_code), 0);
         send(socketKernelMemory, &pid, sizeof(uint32_t), 0);
         send(socketKernelMemory, &pcb->dirLogica, sizeof(uint32_t), 0);
         enviar_buffer(socketKernelMemory, bytes, tamanio);
+        pthread_mutex_unlock(&mutexSocketKM);
         free(bytes);
     } 
 
@@ -91,6 +93,7 @@ void manejarFinIO(int socketIO) {
                 break;
             case SCHED_IO_STDOUT: {
                 // Repite logica con la syscallIO, podria abstraerse la comunicacion a una funcion
+                pthread_mutex_lock(&mutexSocketKM);
                 t_op_code codigoOp = SCHED_MEM_LEER;
                 send(socketKernelMemory, &codigoOp, sizeof(t_op_code), 0);
                 send(socketKernelMemory, &pcbSiguiente->pid, sizeof(uint32_t),  0);
@@ -99,7 +102,7 @@ void manejarFinIO(int socketIO) {
 
                 int size;
                 void* datos = recibir_buffer(&size, socketKernelMemory);
-
+                pthread_mutex_unlock(&mutexSocketKM);
                 enviar_operacion(modulo->socket, SCHED_IO_STDOUT);
                 send(modulo->socket, &pcbSiguiente->pid, sizeof(uint32_t), 0);
                 enviar_buffer(modulo->socket, datos, size);

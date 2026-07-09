@@ -30,6 +30,8 @@ pthread_mutex_t mutexListaPcbs = PTHREAD_MUTEX_INITIALIZER;
 bool compactando = false;
 int cpusPendientesDesalojo = 0;
 int socketKernelMemory = -1;
+int socketNotifKernelMemory = -1;
+pthread_mutex_t mutexSocketKM = PTHREAD_MUTEX_INITIALIZER;
 char* algoritmoActual;
 int rrQuantum;
 t_list* listaIO = NULL;
@@ -65,7 +67,6 @@ void* manejarCliente(void* arg) {
 // --------- MAIN ------------ 
 
 int main(int argc, char* argv[]) {
-    printf("ya lei 4");
     
     t_config* config = config_create(argv[1]);
     scriptPathInicial = argv[2]; 
@@ -127,13 +128,16 @@ int main(int argc, char* argv[]) {
 
     // Creamos proceso principal
     t_pcb* procesoPrincipal = crearPcb(0, scriptPathInicial, PRIORIDAD_MAXIMA);
+    scheduler -> nextPid = 0;
     // Notificar a Kernel Memory para que registre el proceso 0
+    pthread_mutex_lock(&mutexSocketKM);
     enviar_operacion(socketKernelMemory, SCHED_CREAR_PROCESO);
     send(socketKernelMemory, &procesoPrincipal->pid, sizeof(uint32_t), 0);
     enviar_string(socketKernelMemory, scriptPathInicial);
     // Esperar confirmación de KM
     t_op_code resp_km;
     recv(socketKernelMemory, &resp_km, sizeof(t_op_code), MSG_WAITALL);
+    pthread_mutex_unlock(&mutexSocketKM);
     if (resp_km != RESP_OK) {
         log_error(logger, "## KM no pudo crear el proceso 0 (resp: %d)", resp_km);
         return -1;

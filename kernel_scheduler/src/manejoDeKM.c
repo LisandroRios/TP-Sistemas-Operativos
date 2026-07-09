@@ -16,7 +16,7 @@ void finalizarCompactacion();
 
 void* escucharKernelMemory(void* arg) {
     t_op_code op;
-    while((op = recibir_operacion(socketKernelMemory)) != -1) {
+    while((op = recibir_operacion(socketNotifKernelMemory)) != -1) {
         switch(op) {
             case MEM_NOTIFICAR_COMPACTACION:
                 iniciarDesalojoPorCompactacion();
@@ -46,7 +46,7 @@ void iniciarDesalojoPorCompactacion() {
     if(cpusPendientesDesalojo == 0) {
         // no hay CPUs ejecutando, confirmamos desalojo directo
         pthread_mutex_unlock(&mutexCpusEjecutando);
-        enviar_operacion(socketKernelMemory, RESP_OK);
+        enviar_operacion(socketNotifKernelMemory, RESP_OK);
         return;
     }
 

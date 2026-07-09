@@ -230,6 +230,10 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
             gestionar_syscalls(contexto, CPU_PROCESO_DESALOJADO, partes); // con motivo EXIT
             *modifico_pc = true;
             break;
+
+        // TODO: MEM_ALLOC/MEM_FREE no deberían pasar por el Scheduler ni desalojar la CPU:
+        // son comunicación directa CPU<->Kernel Memory (CPU_MEM_ALLOC/CPU_MEM_FREE), pendiente
+        // de coordinar el formato del id_segmento en el pseudocódigo.
         case MEM_ALLOC:
         case MEM_FREE:
             gestionar_syscalls(contexto, CPU_PROCESO_DESALOJADO, partes);
@@ -242,8 +246,16 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
     }
 }
 
-// TODO: preguntar si el kernel recibe esto tal cual como lo paso acá (con las partes[i])
-// Devuelve el proceso al Kernel en caso de desalojo/interrupcion.
+// Auxiliar: resuelve un nombre de registro a su valor numérico (1 o 4 bytes según corresponda).
+static uint32_t leer_valor_registro(t_contexto* contexto, char* nombre_registro) {
+    void* ptr = obtener_puntero_a_registro(contexto, nombre_registro);
+    return es_registro_8bit(nombre_registro) ? (uint32_t)((uint8_t)ptr) : ((uint32_t)ptr);
+}
+
+// Devuelve el proceso al Kernel en caso de desalojo/interrupcion/syscall.
+// Cada op_code tiene su propio formato binario, acorde al protocolo definido con el Scheduler
+// (nunca incluye registros/contexto: eso queda exclusivamente entre CPU y Kernel Memory).
+
 void devolver_al_kernel(t_contexto* contexto, t_op_code op ,uint32_t motivo, char** partes) {
     // Guarda el contexto (registros) en Kernel Memory (CPU_GUARDAR_CONTEXTO)
     enviar_operacion(fd_memoria, CPU_GUARDAR_CONTEXTO);
@@ -257,24 +269,54 @@ void devolver_al_kernel(t_contexto* contexto, t_op_code op ,uint32_t motivo, cha
         log_error(logger_cpu, "PID: %d - Error al guardar contexto en KM (resp: %d)", contexto->pid, respuesta_km);
     }
 
-    // Notifica al Kernel Scheduler el motivo del desalojo
+    // Notifica al Kernel Scheduler el motivo del desalojo/syscall
     enviar_operacion(fd_kernel_dispatch, op);
     send(fd_kernel_dispatch, &(contexto->pid), sizeof(uint32_t), 0);
 
-    if (op == CPU_PROCESO_DESALOJADO) {
-        send(fd_kernel_dispatch, &motivo, sizeof(uint32_t), 0);
-    }
+    switch (op) {
+        case CPU_PROCESO_DESALOJADO:
+            send(fd_kernel_dispatch, &motivo, sizeof(uint32_t), 0);
+            break;
 
-    // Si hay parámetros de syscall, enviarlos (e.g. nombre del mutex, tiempo de sleep, etc.)
-    // partes[0] es el nombre de la instrucción, partes[1..n] son los argumentos
-    if (partes != NULL) {
-        int i = 0;
-        while (partes[i] != NULL) {
-            enviar_string(fd_kernel_dispatch, partes[i]);
-            i++;
+        case CPU_SYSCALL_MUTEX: {
+            uint8_t tipo;
+            if (strcmp(partes[0], "MUTEX_CREATE") == 0) tipo = MUTEX_CREATE;
+            else if (strcmp(partes[0], "MUTEX_LOCK") == 0) tipo = MUTEX_LOCK;
+            else tipo = MUTEX_UNLOCK;
+
+            send(fd_kernel_dispatch, &tipo, sizeof(uint8_t), 0);
+            enviar_string(fd_kernel_dispatch, partes[1]); // nombre del mutex
+            break;
         }
-        // Centinela vacío para que el scheduler sepa que terminaron los params
-        enviar_string(fd_kernel_dispatch, "");
+
+        case CPU_SYSCALL_IO: {
+            uint8_t tipoIO = (strcmp(partes[0], "SLEEP") == 0)  ? CPU_SCHED_SLEEP  :
+                              (strcmp(partes[0], "STDIN") == 0) ? CPU_SCHED_STDIN  :
+                                                                   CPU_SCHED_STDOUT;
+            send(fd_kernel_dispatch, &tipoIO, sizeof(uint8_t), 0);
+
+            if (tipoIO == CPU_SCHED_SLEEP) {
+                uint32_t tiempo = (uint32_t)atoi(partes[1]);
+                send(fd_kernel_dispatch, &tiempo, sizeof(uint32_t), 0);
+            } else {
+                // STDIN/STDOUT: partes[1]/partes[2] son registros con la dir. lógica y el tamaño
+                uint32_t dirLogica = leer_valor_registro(contexto, partes[1]);
+                uint32_t tamanio   = leer_valor_registro(contexto, partes[2]);
+                send(fd_kernel_dispatch, &dirLogica, sizeof(uint32_t), 0);
+                send(fd_kernel_dispatch, &tamanio,   sizeof(uint32_t), 0);
+            }
+            break;
+        }
+
+        case CPU_SYSCALL_INIT_PROC: {
+            enviar_string(fd_kernel_dispatch, partes[1]); // path del pseudocódigo
+            uint32_t prioridad = (uint32_t)atoi(partes[2]);
+            send(fd_kernel_dispatch, &prioridad, sizeof(uint32_t), 0);
+            break;
+        }
+
+        default:
+            break;
     }
 
     log_info(logger_cpu, "PID: %d - Contexto devuelto al kernel - Motivo: %d", contexto->pid, motivo);

@@ -16,6 +16,7 @@ extern pthread_mutex_t mutexModulosIO;
 extern pthread_mutex_t mutexCpusEjecutando;
 extern pthread_mutex_t mutexCompactacion;
 extern pthread_mutex_t mutexListaPcbs;
+extern pthread_mutex_t mutexSocketKM;
 
 extern pthread_cond_t condDispatcher;
 
@@ -26,6 +27,7 @@ extern int cpusPendientesDesalojo;
 extern t_list* listaPcbs;
 extern t_queue* cpuLibres;
 extern int socketKernelMemory;
+extern int socketNotifKernelMemory;
 extern t_list* cpusEjecutando;
 extern t_list* listaIO;
 extern char* algoritmoActual;
