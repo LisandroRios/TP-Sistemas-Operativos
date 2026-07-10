@@ -120,6 +120,7 @@ void encolarCpu(int socketCliente);
 void manejarDesalojo(int socketCliente);
 void manejarSyscallIO(int socketCliente);
 bool manejarSyscallMutex(int socketCliente);
+void manejarSyscallMem(int socketCliente, t_op_code tipo);
 void manejarFinIO(int socketIO);
 t_modulo_io* buscarModuloPorSocket(int socketIO);
 void crearMutex(char* nombre);

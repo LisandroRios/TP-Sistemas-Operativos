@@ -132,10 +132,24 @@ void* handler_cliente(void* arg) {
             log_info(logger, "## IO Conectada a memory");
             break;
         case HANDSHAKE_MEMORY_STICK: {
-            char* ip = recibir_string(socket);
-            char* puerto = recibir_string(socket);
+            // Completamos el handshake primero: el Memory Stick espera el HANDSHAKE_OK
+            // antes de levantar su propio servidor y recién ahí manda NUEVO_MEMORY_STICK
+            // (tamanio + ip + puerto) como mensaje aparte, no como parte del handshake.
+            t_op_code ok = HANDSHAKE_OK;
+            send(socket, &ok, sizeof(t_op_code), 0);
+
+            t_op_code siguiente;
+            recv(socket, &siguiente, sizeof(t_op_code), MSG_WAITALL);
+            if (siguiente != NUEVO_MEMORY_STICK) {
+                log_error(logger, "## Memory Stick: se esperaba NUEVO_MEMORY_STICK, llego opcode %d", siguiente);
+                return NULL;
+            }
+
             int tamanio;
             recv(socket, &tamanio, sizeof(int), MSG_WAITALL);
+            char* ip = recibir_string(socket);
+            char* puerto = recibir_string(socket);
+
             log_info(logger, "## Memory Stick de %d bytes Conectada", tamanio);
             registrar_nuevo_memory_stick(socket, ip, puerto, tamanio);
             notificar_nuevo_memory_stick(ip, puerto);

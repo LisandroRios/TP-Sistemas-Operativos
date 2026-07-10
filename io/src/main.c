@@ -63,12 +63,14 @@ int main(int argc, char* argv[]) {
         log_info(logger, "## PID: %d - Inicio de IO", pid);
 
         // Ejecutar la operación correspondiente según el tipo de orden
+        void* stdinBuffer = NULL;
+        u_int32_t stdinCantidad = 0;
         switch(orden) {
             case SCHED_IO_SLEEP:
                 ejecutar_sleep(socketScheduler, pid);
                 break;
             case SCHED_IO_STDIN:
-                ejecutar_stdin(socketScheduler, pid);
+                ejecutar_stdin(socketScheduler, pid, &stdinBuffer, &stdinCantidad);
                 break;
             case SCHED_IO_STDOUT:
                 ejecutar_stdout(socketScheduler, pid);
@@ -77,7 +79,7 @@ int main(int argc, char* argv[]) {
                 log_warning(logger, "Operacion desconocida: %d", orden);
                 break;
         }
-        
+
 
         // Log obligatorio del enunciado
         log_info(logger, "## PID: %d - Fin de IO", pid);
@@ -86,6 +88,13 @@ int main(int argc, char* argv[]) {
         // El Scheduler usa esto para mover el proceso de BLOCK a READY
         enviar_operacion(socketScheduler, IO_FIN_OPERACION);
         send(socketScheduler, &pid, sizeof(u_int32_t), 0);
+
+        // El buffer de STDIN se manda DESPUES de IO_FIN_OPERACION+pid: el Scheduler
+        // (manejarFinIO) lee primero el opcode y el pid, y recien despues el buffer.
+        if (orden == SCHED_IO_STDIN) {
+            enviar_buffer(socketScheduler, stdinBuffer, stdinCantidad);
+            free(stdinBuffer);
+        }
     }
 
 
@@ -112,44 +121,44 @@ void ejecutar_sleep(int socketScheduler, u_int32_t pid) {
 
 // ========== STDIN ==========
 // El scheduler nos dice cuántos bytes leer del teclado
-// Nosotros leemos, y le devolvemos esos bytes al scheduler
-void ejecutar_stdin(int socketScheduler, u_int32_t pid) {
-    
+// Nosotros leemos y devolvemos el buffer por parametro: el llamador (main) es
+// quien lo manda, DESPUES de avisar IO_FIN_OPERACION+pid, para no desalinear
+// la lectura que hace el Scheduler del lado de manejarFinIO.
+void ejecutar_stdin(int socketScheduler, u_int32_t pid, void** buffer_out, u_int32_t* cantidad_out) {
+
     // Recibir cuántos bytes tiene que leer el usuario
     u_int32_t cantidad;
     recv(socketScheduler, &cantidad, sizeof(u_int32_t), MSG_WAITALL);
-    
+
     // Log obligatorio del enunciado
     log_info(logger, "## PID: %d - Ingrese %d caracteres:", pid, cantidad);
-    
+
     // Crear un buffer del tamaño exacto, inicializado en \0
     // Si el usuario escribe menos caracteres de los pedidos,
     // el resto queda en \0 como pide el enunciado
     char* buffer = malloc(cantidad);
     memset(buffer, '\0', cantidad);
-    
+
     // Leer una línea completa del teclado
     // getline reserva memoria sola y lee hasta que el usuario aprieta Enter
     char* linea = NULL;
     size_t len = 0;
     getline(&linea, &len, stdin);
-    
+
     // Calcular cuántos caracteres escribió el usuario
     int leido = strlen(linea);
-    
+
     // Sacar el \n que agrega el Enter al final
     if(leido > 0 && linea[leido-1] == '\n') leido--;
-    
+
     // Si el usuario escribió más de lo pedido, cortamos
     // Si escribió menos, copiamos solo lo que escribió (el resto queda en \0)
     int a_copiar = leido < cantidad ? leido : cantidad;
     memcpy(buffer, linea, a_copiar);
     free(linea);
-    
-    // Mandar los bytes leídos al scheduler
-    // enviar_buffer manda primero el tamaño y después los datos
-    enviar_buffer(socketScheduler, buffer, cantidad);
-    free(buffer);
+
+    *buffer_out = buffer;
+    *cantidad_out = cantidad;
 }
 
 // ========== STDOUT ==========

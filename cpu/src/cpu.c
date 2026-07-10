@@ -133,6 +133,7 @@ void ciclo_de_instruccion(t_contexto* contexto) {
         if (codigo == OP_ERROR) {
             log_error(logger_cpu, "PID: %d - Instrucción desconocida: %s. Finalizando.",
                       contexto->pid, partes[0]);
+            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, MOTIVO_INSTRUCCION_INVALIDA, NULL);
             proceso_activo = false;
             goto cleanup;
         }
@@ -252,14 +253,29 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
             *modifico_pc = true;
             break;
 
-        // TODO: MEM_ALLOC/MEM_FREE no deberían pasar por el Scheduler ni desalojar la CPU:
-        // son comunicación directa CPU<->Kernel Memory (CPU_MEM_ALLOC/CPU_MEM_FREE), pendiente
-        // de coordinar el formato del id_segmento en el pseudocódigo.
-        case MEM_ALLOC:
-        case MEM_FREE:
-            gestionar_syscalls(contexto, CPU_PROCESO_DESALOJADO, partes);
-            *modifico_pc = true; // el PC ya fue incrementado dentro de gestionar_syscalls
+        // MEM_ALLOC/MEM_FREE: el Scheduler reenvia el pedido a Kernel Memory y espera la
+        // respuesta (RESP_OK/RESP_ERROR); nunca ceden la CPU, el proceso sigue ejecutando.
+        case MEM_ALLOC: {
+            int id_segmento = atoi(partes[1]);
+            uint32_t tamanio = (uint32_t)atoi(partes[2]);
+            if (!solicitar_mem_alloc(contexto, id_segmento, tamanio)) {
+                log_error(logger_cpu, "PID: %d - Kernel Memory rechazo MEM_ALLOC segmento %d", contexto->pid, id_segmento);
+            }
+            contexto->registros.PC++;
+            *modifico_pc = true;
+            *debe_ceder_cpu = false;
             break;
+        }
+        case MEM_FREE: {
+            int id_segmento = atoi(partes[1]);
+            if (!solicitar_mem_free(contexto, id_segmento)) {
+                log_error(logger_cpu, "PID: %d - Kernel Memory rechazo MEM_FREE segmento %d", contexto->pid, id_segmento);
+            }
+            contexto->registros.PC++;
+            *modifico_pc = true;
+            *debe_ceder_cpu = false;
+            break;
+        }
 
         default:
             log_error(logger_cpu, "Instrucción desconocida: %s", partes[0]);
@@ -270,7 +286,7 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
 // Auxiliar: resuelve un nombre de registro a su valor numérico (1 o 4 bytes según corresponda).
 static uint32_t leer_valor_registro(t_contexto* contexto, char* nombre_registro) {
     void* ptr = obtener_puntero_a_registro(contexto, nombre_registro);
-    return es_registro_8bit(nombre_registro) ? (uint32_t)((uint8_t)ptr) : ((uint32_t)ptr);
+    return es_registro_8bit(nombre_registro) ? (uint32_t)(*(uint8_t*)ptr) : (*(uint32_t*)ptr);
 }
 
 // Devuelve el proceso al Kernel en caso de desalojo/interrupcion/syscall.
@@ -477,4 +493,48 @@ bool esperar_confirmacion_mutex_lock(t_contexto* contexto) {
         log_warning(logger_cpu, "PID: %d - Mensaje inesperado esperando confirmacion de MUTEX_LOCK: op=%d", contexto->pid, cod_op);
         return false;
     }
+}
+
+// Espera bloqueante la respuesta (RESP_OK/RESP_ERROR) del Scheduler a un pedido
+// CPU_MEM_ALLOC/CPU_MEM_FREE. Mismo patron que esperar_confirmacion_mutex_lock:
+// si llega una interrupcion entrelazada, la drena y la deja pendiente.
+static bool esperar_respuesta_mem(t_contexto* contexto) {
+    while (1) {
+        t_op_code cod_op;
+        int n = recv(fd_kernel_dispatch, &cod_op, sizeof(t_op_code), MSG_WAITALL);
+        if (n <= 0) {
+            log_error(logger_cpu, "PID: %d - Se perdio la conexion con el Kernel Scheduler esperando respuesta de MEM_ALLOC/MEM_FREE", contexto->pid);
+            return false;
+        }
+
+        if (cod_op == SCHED_INTERRUPCION_CPU) {
+            uint32_t pid_interrumpido;
+            uint32_t motivo;
+            recv(fd_kernel_dispatch, &pid_interrumpido, sizeof(uint32_t), MSG_WAITALL);
+            recv(fd_kernel_dispatch, &motivo, sizeof(uint32_t), MSG_WAITALL);
+
+            pthread_mutex_lock(&mutex_interrupcion);
+            interrupcion_pendiente = true;
+            motivo_interrupcion_pendiente = motivo;
+            pthread_mutex_unlock(&mutex_interrupcion);
+            continue;
+        }
+
+        return cod_op == RESP_OK;
+    }
+}
+
+bool solicitar_mem_alloc(t_contexto* contexto, int id_segmento, uint32_t tamanio) {
+    enviar_operacion(fd_kernel_dispatch, CPU_MEM_ALLOC);
+    send(fd_kernel_dispatch, &(contexto->pid), sizeof(uint32_t), 0);
+    send(fd_kernel_dispatch, &id_segmento, sizeof(int), 0);
+    send(fd_kernel_dispatch, &tamanio, sizeof(uint32_t), 0);
+    return esperar_respuesta_mem(contexto);
+}
+
+bool solicitar_mem_free(t_contexto* contexto, int id_segmento) {
+    enviar_operacion(fd_kernel_dispatch, CPU_MEM_FREE);
+    send(fd_kernel_dispatch, &(contexto->pid), sizeof(uint32_t), 0);
+    send(fd_kernel_dispatch, &id_segmento, sizeof(int), 0);
+    return esperar_respuesta_mem(contexto);
 }

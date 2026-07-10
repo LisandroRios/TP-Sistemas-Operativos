@@ -42,6 +42,11 @@ void* manejarConexionCpu(int socketCliente) {
                 manejarInitProc(socketCliente);
                 liberaCpu = false; // el proceso padre sigue ejecutando en esta CPU
                 break;
+            case CPU_MEM_ALLOC:
+            case CPU_MEM_FREE:
+                manejarSyscallMem(socketCliente, op);
+                liberaCpu = false; // no ceden la CPU, el proceso sigue ejecutando
+                break;
             default:
                 log_error(logger,  "interrupcion desconocida");
         }
@@ -105,6 +110,10 @@ void manejarDesalojo(int socketCliente) {
 
             case MOTIVO_SEG_FAULT:
                 finalizarProceso(pcb, "SEG_FAULT");
+                break;
+
+            case MOTIVO_INSTRUCCION_INVALIDA:
+                finalizarProceso(pcb, "INSTRUCCION_INVALIDA");
                 break;
 
             case MOTIVO_PRIORIDAD: // tenemos que definirlo para cuando nos llega que fue desalojado porque habia un proceso de mas prioridad.
@@ -349,4 +358,34 @@ bool manejarSyscallMutex(int socketCliente) {
     }
     free(nombreMutex);
     return liberaCpu;
+}
+
+// MEM_ALLOC/MEM_FREE: la CPU nunca cede el control para estas instrucciones (no bloquean),
+// así que esta funcion solo reenvia el pedido a Kernel Memory por el socket persistente
+// del Scheduler y devuelve la misma respuesta (RESP_OK/RESP_ERROR) a la CPU.
+void manejarSyscallMem(int socketCliente, t_op_code tipo) {
+    uint32_t pid;
+    int idSegmento;
+    recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+    recv(socketCliente, &idSegmento, sizeof(int), MSG_WAITALL);
+
+    uint32_t tamanio = 0;
+    if (tipo == CPU_MEM_ALLOC) {
+        recv(socketCliente, &tamanio, sizeof(uint32_t), MSG_WAITALL);
+    }
+    log_debug(logger, "## [DEBUG] SyscallMem recibida - pid=%d tipo=%d segmento=%d tamanio=%d",
+              pid, tipo, idSegmento, tamanio);
+
+    pthread_mutex_lock(&mutexSocketKM);
+    enviar_operacion(socketKernelMemory, tipo);
+    send(socketKernelMemory, &pid, sizeof(uint32_t), 0);
+    send(socketKernelMemory, &idSegmento, sizeof(int), 0);
+    if (tipo == CPU_MEM_ALLOC) {
+        send(socketKernelMemory, &tamanio, sizeof(uint32_t), 0);
+    }
+    t_op_code respuesta;
+    recv(socketKernelMemory, &respuesta, sizeof(t_op_code), MSG_WAITALL);
+    pthread_mutex_unlock(&mutexSocketKM);
+
+    send(socketCliente, &respuesta, sizeof(t_op_code), 0);
 }

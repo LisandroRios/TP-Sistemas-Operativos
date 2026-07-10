@@ -75,6 +75,11 @@ void chequear_interrupcion_no_bloqueante();
 // Si en el medio llega una SCHED_INTERRUPCION_CPU, la drena y la deja pendiente
 // para el proximo Check Interrupt, sin perderla.
 bool esperar_confirmacion_mutex_lock(t_contexto* contexto);
+// MEM_ALLOC/MEM_FREE: piden al Scheduler que reenvie la operacion a Kernel Memory
+// (no ceden la CPU, el proceso sigue ejecutando en la misma CPU). Devuelven true
+// si Kernel Memory respondio RESP_OK.
+bool solicitar_mem_alloc(t_contexto* contexto, int id_segmento, uint32_t tamanio);
+bool solicitar_mem_free(t_contexto* contexto, int id_segmento);
 
 
 #endif
