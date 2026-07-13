@@ -56,6 +56,7 @@ bool lockMutex(t_pcb* pcb, char* nombre) {
             }
         }
         log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pcb->pid);
+        lanzarTimerSuspension(pcb->pid);
         return true;
     }
 }
@@ -98,8 +99,20 @@ void unlockMutex(t_pcb* pcb, char* nombre) {
         siguiente->blockedBy = NULL;
 
         log_info(logger, "## (%d) Toma el Mutex %s", siguiente->pid, nombre);
-        log_info(logger, "## (%d) Pasa del estado BLOCK al estado READY", siguiente->pid);
-        encolarEnReady(siguiente);
+
+        // Misma carrera que en fin de IO: chequeamos bajo lock si el timer de
+        // suspension ya lo paso a SUSPBLOCK antes de decidir a donde va.
+        pthread_mutex_lock(&mutexListaPcbs);
+        bool estabaSuspendido = (siguiente->estado == SUSPBLOCK);
+        siguiente->estado = estabaSuspendido ? SUSPREADY : READY;
+        pthread_mutex_unlock(&mutexListaPcbs);
+
+        if(estabaSuspendido) {
+            log_info(logger, "## (%d) Pasa del estado SUSPBLOCK al estado SUSPREADY", siguiente->pid);
+        } else {
+            log_info(logger, "## (%d) Pasa del estado BLOCK al estado READY", siguiente->pid);
+            encolarEnReady(siguiente);
+        }
     }
 }
 

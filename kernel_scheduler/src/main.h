@@ -3,6 +3,7 @@
 #include <commons/collections/queue.h>
 #include <stdint.h>
 #include <utils/utils.h>
+#include <time.h>
 
 #include <stdbool.h>
 
@@ -32,6 +33,7 @@ extern t_list* cpusEjecutando;
 extern t_list* listaIO;
 extern char* algoritmoActual;
 extern int rrQuantum;
+extern int suspensionTimeout;
 
 
 
@@ -48,6 +50,7 @@ typedef struct {
     char* blockedBy; // porque esta bloqueado "SLEEP", "STDIN", "STDOUT", nombre del mutex "MUTEX_1", NULL si no está bloqueado
     char* mutexHolding; // mutex que tiene tomado, NULL si no tiene ninguno
     uint32_t dirLogica; //direccion para kernelMemory
+    time_t tiempoSuspension; // momento en que entro a SUSPBLOCK, para ordenar la des-suspension
 } t_pcb;
 
 // typedef struct {

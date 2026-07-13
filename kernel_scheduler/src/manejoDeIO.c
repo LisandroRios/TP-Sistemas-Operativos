@@ -68,12 +68,24 @@ void manejarFinIO(int socketIO) {
             free(bytes);
         }
 
-        // Pasamos proceso a ready
+        // Chequeamos bajo lock si mientras tanto el timer de suspension ya lo
+        // paso a SUSPBLOCK (misma carrera que puede darse con el timer).
+        pthread_mutex_lock(&mutexListaPcbs);
+        bool estabaSuspendido = (pcb->estado == SUSPBLOCK);
+        pcb->estado = estabaSuspendido ? SUSPREADY : READY;
+        pthread_mutex_unlock(&mutexListaPcbs);
+
         free(pcb->blockedBy);
-        pcb->estado = READY;
         pcb->blockedBy = NULL;
         log_info(logger, "## (%d) finalizó IO y pasa a READY / SUSP. READY", pid);
-        encolarEnReady(pcb);
+
+        if(estabaSuspendido) {
+            // Sigue suspendido: no se encola en ready ni se despierta al dispatcher,
+            // queda esperando la des-suspension por evento de memoria.
+            log_info(logger, "## (%d) Pasa del estado SUSPBLOCK al estado SUSPREADY", pid);
+        } else {
+            encolarEnReady(pcb);
+        }
     }
 
     // Vemos si algun otro proceso esta esperando ese IO (corre siempre, haya o no pcb)

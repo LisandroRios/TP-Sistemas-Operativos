@@ -4,5 +4,6 @@
 #include "main.h"
 
 void* escucharKernelMemory(void* arg);
+bool avisarSuspensionAKM(uint32_t pid);
 
 #endif

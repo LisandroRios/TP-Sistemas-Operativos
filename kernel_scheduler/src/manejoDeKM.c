@@ -13,6 +13,7 @@
 
 void iniciarDesalojoPorCompactacion();
 void finalizarCompactacion();
+void intentarDesuspenderProcesos();
 
 void* escucharKernelMemory(void* arg) {
     t_op_code op;
@@ -24,6 +25,9 @@ void* escucharKernelMemory(void* arg) {
             case MEM_FIN_COMPACTACION:
                 finalizarCompactacion();
                 break;
+            case MEM_NUEVA_MEMORIA:
+                intentarDesuspenderProcesos();
+                break;
             default:
                 log_warning(logger, "## Operacion desconocida de Kernel Memory: %d", op);
                 break;
@@ -31,6 +35,21 @@ void* escucharKernelMemory(void* arg) {
     }
     log_error(logger, "## Se perdió la conexión con Kernel Memory");
     return NULL;
+}
+
+bool avisarSuspensionAKM(uint32_t pid) {
+    pthread_mutex_lock(&mutexSocketKM);
+    enviar_operacion(socketKernelMemory, SCHED_SUSPENDER_PROCESO);
+    send(socketKernelMemory, &pid, sizeof(uint32_t), 0);
+    t_op_code resp_km;
+    recv(socketKernelMemory, &resp_km, sizeof(t_op_code), MSG_WAITALL);
+    pthread_mutex_unlock(&mutexSocketKM);
+
+    if (resp_km != RESP_OK) {
+        log_error(logger, "## KM no pudo suspender el proceso %d (resp: %d)", pid, resp_km);
+        return false;
+    }
+    return true;
 }
 
 void iniciarDesalojoPorCompactacion() {
@@ -70,4 +89,69 @@ void finalizarCompactacion() {
     pthread_mutex_lock(&mutexDispatcher);
     pthread_cond_signal(&condDispatcher);
     pthread_mutex_unlock(&mutexDispatcher);
+}
+
+// Prioridad (0 = maxima) y, a igual prioridad, mayor tiempo suspendido
+// primero (tiempoSuspension mas chico = suspendido hace mas tiempo).
+static bool vaAntes(t_pcb* a, t_pcb* b) {
+    if(a->prioridad != b->prioridad) return a->prioridad < b->prioridad;
+    return a->tiempoSuspension < b->tiempoSuspension;
+}
+
+// Bubble sort manual, mismo estilo que consolidar_huecos() en Kernel Memory.
+static void ordenarPorPrioridadYTiempo(t_list* suspendidos) {
+    for(int i = 0; i < list_size(suspendidos) - 1; i++) {
+        for(int j = 0; j < list_size(suspendidos) - 1 - i; j++) {
+            t_pcb* actual    = list_get(suspendidos, j);
+            t_pcb* siguiente = list_get(suspendidos, j + 1);
+            if(!vaAntes(actual, siguiente)) {
+                list_replace(suspendidos, j,     siguiente);
+                list_replace(suspendidos, j + 1, actual);
+            }
+        }
+    }
+}
+
+void intentarDesuspenderProcesos() {
+    // Defensivo: si justo estamos compactando, no tocamos memoria en el medio.
+    pthread_mutex_lock(&mutexCompactacion);
+    bool enCompactacion = compactando;
+    pthread_mutex_unlock(&mutexCompactacion);
+    if(enCompactacion) {
+        return;
+    }
+
+    // Copiamos los punteros de los suspendidos y soltamos el mutex antes de
+    // hablar por red con Kernel Memory (no hay que mantener el lock durante I/O).
+    pthread_mutex_lock(&mutexListaPcbs);
+    t_list* suspendidos = list_create();
+    for(int i = 0; i < list_size(listaPcbs); i++) {
+        t_pcb* pcb = list_get(listaPcbs, i);
+        if(pcb->estado == SUSPREADY) {
+            list_add(suspendidos, pcb);
+        }
+    }
+    pthread_mutex_unlock(&mutexListaPcbs);
+
+    ordenarPorPrioridadYTiempo(suspendidos);
+
+    for(int i = 0; i < list_size(suspendidos); i++) {
+        t_pcb* pcb = list_get(suspendidos, i);
+
+        pthread_mutex_lock(&mutexSocketKM);
+        enviar_operacion(socketKernelMemory, SCHED_DESSUSPENDER_PROCESO);
+        send(socketKernelMemory, &pcb->pid, sizeof(uint32_t), 0);
+        t_op_code resp_km;
+        recv(socketKernelMemory, &resp_km, sizeof(t_op_code), MSG_WAITALL);
+        pthread_mutex_unlock(&mutexSocketKM);
+
+        if(resp_km == RESP_OK) {
+            pcb->estado = READY;
+            log_info(logger, "## (%d) Pasa del estado SUSPREADY al estado READY", pcb->pid);
+            encolarEnReady(pcb);
+        }
+        // con RESP_ERROR sigue en SUSPREADY: no cortamos, seguimos con el siguiente
+    }
+
+    list_destroy(suspendidos);
 }

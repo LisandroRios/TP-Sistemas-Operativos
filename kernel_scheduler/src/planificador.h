@@ -10,6 +10,7 @@ t_pcb* buscarPcb(uint32_t pid);
 bool todasLasColasVacias();
 void* dispatcher(void* arg);
 void* timerQuantum(void* arg);
+void lanzarTimerSuspension(uint32_t pid);
 void encolarEnReady(t_pcb* pcb);
 void encolarAlPrincipioDeReady(t_pcb* pcb);
 void eliminarPcb(uint32_t pid);

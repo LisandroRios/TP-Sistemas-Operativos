@@ -205,6 +205,7 @@ void manejarSyscallIO(int socketCliente) {
             pcb->estado = BLOCK;
             pcb->blockedBy = strdup("SLEEP");
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
+            lanzarTimerSuspension(pid);
 
             t_modulo_io* modulo = buscarModulo(SCHED_IO_SLEEP);
             if (modulo == NULL) {
@@ -237,6 +238,7 @@ void manejarSyscallIO(int socketCliente) {
             pcb->dirLogica = dirLogica;
             pcb->blockedBy = strdup("STDIN");
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
+            lanzarTimerSuspension(pid);
 
             t_modulo_io* moduloSTDIN = buscarModulo(SCHED_IO_STDIN);
             if (moduloSTDIN == NULL) {
@@ -267,6 +269,7 @@ void manejarSyscallIO(int socketCliente) {
             pcb->estado = BLOCK;
             pcb->blockedBy = strdup("STDOUT");
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
+            lanzarTimerSuspension(pid);
 
             // Enviamos datos a Kernel Memory
             pthread_mutex_lock(&mutexSocketKM);
