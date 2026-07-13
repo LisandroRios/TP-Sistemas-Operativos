@@ -42,6 +42,7 @@ t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
     pcb->blockedBy         = NULL;
     pcb->mutexHolding      = NULL;
     pcb->dirLogica         = 0;
+    pcb->tiempoSuspension  = 0;
 
     pthread_mutex_lock(&mutexListaPcbs);
     list_add(listaPcbs, pcb);
@@ -200,6 +201,52 @@ void* timerQuantum(void* arg) {
 
     pthread_mutex_unlock(&mutexCpusEjecutando);
     return NULL;
+}
+
+static void* timerSuspension(void* arg) {
+    uint32_t pid = *(uint32_t*)arg;
+    free(arg);
+
+    usleep(suspensionTimeout * 1000);
+
+    // Buscamos el pcb a mano bajo el lock para poder chequear y mutar el
+    // estado atomicamente (buscarPcb toma y suelta el mutex por su cuenta,
+    // dejaria una ventana entre buscar y decidir).
+    pthread_mutex_lock(&mutexListaPcbs);
+
+    t_pcb* pcb = NULL;
+    for(int i = 0; i < list_size(listaPcbs); i++) {
+        t_pcb* candidato = list_get(listaPcbs, i);
+        if(candidato->pid == pid) {
+            pcb = candidato;
+            break;
+        }
+    }
+
+    bool hayQueSuspender = (pcb != NULL && pcb->estado == BLOCK);
+    if(hayQueSuspender) {
+        pcb->estado = SUSPBLOCK;
+        pcb->tiempoSuspension = time(NULL);
+        log_info(logger, "## (%d) Pasa del estado BLOCK al estado SUSPBLOCK", pid);
+    }
+
+    pthread_mutex_unlock(&mutexListaPcbs);
+
+    // El aviso a Kernel Memory (I/O de red) va fuera del lock.
+    if(hayQueSuspender) {
+        avisarSuspensionAKM(pid);
+    }
+
+    return NULL;
+}
+
+void lanzarTimerSuspension(uint32_t pid) {
+    uint32_t* arg = malloc(sizeof(uint32_t));
+    *arg = pid;
+
+    pthread_t hiloTimer;
+    pthread_create(&hiloTimer, NULL, timerSuspension, arg);
+    pthread_detach(hiloTimer);
 }
 
 t_pcb* buscarPcb(uint32_t pid) {

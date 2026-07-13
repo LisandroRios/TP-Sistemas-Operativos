@@ -34,6 +34,7 @@ int socketNotifKernelMemory = -1;
 pthread_mutex_t mutexSocketKM = PTHREAD_MUTEX_INITIALIZER;
 char* algoritmoActual;
 int rrQuantum;
+int suspensionTimeout;
 t_list* listaIO = NULL;
 t_list* listaPcbs = NULL;
 pthread_t hiloDispatcher;
@@ -76,7 +77,8 @@ int main(int argc, char* argv[]) {
     char* ipKernelMemory         = config_get_string_value(config, "IP_KERNEL_MEMORY");
     char* puertoKernelMemory     = config_get_string_value(config, "PUERTO_KERNEL_MEMORY");
     algoritmoActual              = config_get_string_value(config, "PLANIFICATION_ALGORITHM");
-    rrQuantum                    = config_get_int_value(config, "RR_QUANTUM"); 
+    rrQuantum                    = config_get_int_value(config, "RR_QUANTUM");
+    suspensionTimeout            = config_get_int_value(config, "SUSPENSION_TIMEOUT");
     char* conDesalojoStr         = config_get_string_value(config, "QUEUE_PREEMPTION");
     bool conDesalojo             = strcmp(conDesalojoStr, "TRUE") == 0;
     
