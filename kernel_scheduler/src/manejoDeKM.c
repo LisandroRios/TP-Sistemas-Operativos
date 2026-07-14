@@ -14,6 +14,7 @@
 void iniciarDesalojoPorCompactacion();
 void finalizarCompactacion();
 void intentarDesuspenderProcesos();
+void intentarRetomarMemAllocPendientes();
 
 void* escucharKernelMemory(void* arg) {
     t_op_code op;
@@ -26,6 +27,11 @@ void* escucharKernelMemory(void* arg) {
                 finalizarCompactacion();
                 break;
             case MEM_NUEVA_MEMORIA:
+                // Primero los MEM_ALLOC bloqueados por fragmentación (ya
+                // perdieron su CPU, están mid-ejecución esperando), después
+                // los procesos suspendidos de verdad (SUSP_READY). Orden
+                // arbitrario entre los dos grupos: el enunciado no lo especifica.
+                intentarRetomarMemAllocPendientes();
                 intentarDesuspenderProcesos();
                 break;
             default:
@@ -154,4 +160,69 @@ void intentarDesuspenderProcesos() {
     }
 
     list_destroy(suspendidos);
+}
+
+// Mismo criterio de orden que ordenarPorPrioridadYTiempo: prioridad primero
+// y, a igual prioridad, el que llegó antes a la lista (FIFO por orden de
+// insercion, ya que un bubble sort estable no reordena elementos iguales).
+static bool pedidoVaAntes(t_pedido_mem_pendiente* a, t_pedido_mem_pendiente* b) {
+    return a->pcb->prioridad < b->pcb->prioridad;
+}
+
+static void ordenarPedidosPorPrioridad(t_list* pedidos) {
+    for(int i = 0; i < list_size(pedidos) - 1; i++) {
+        for(int j = 0; j < list_size(pedidos) - 1 - i; j++) {
+            t_pedido_mem_pendiente* actual    = list_get(pedidos, j);
+            t_pedido_mem_pendiente* siguiente = list_get(pedidos, j + 1);
+            if(!pedidoVaAntes(actual, siguiente)) {
+                list_replace(pedidos, j,     siguiente);
+                list_replace(pedidos, j + 1, actual);
+            }
+        }
+    }
+}
+
+// Reintenta, en orden de prioridad, los MEM_ALLOC que quedaron bloqueados por
+// fragmentación externa (ver manejarMemAllocPendiente en manejoDeCpu.c). Si
+// Kernel Memory ya puede crear el segmento, el proceso pasa a READY -sigue
+// ejecutando en la instrucción siguiente a la del MEM_ALLOC, ya que el PC se
+// incrementó antes de bloquearse-. Si sigue sin entrar (otra compactación en
+// curso, o alguien más tomó el espacio), se deja en la lista para la próxima
+// vez que se libere memoria.
+void intentarRetomarMemAllocPendientes() {
+    pthread_mutex_lock(&mutexMemPendientes);
+
+    ordenarPedidosPorPrioridad(listaMemPendientes);
+
+    int i = 0;
+    while(i < list_size(listaMemPendientes)) {
+        t_pedido_mem_pendiente* pedido = list_get(listaMemPendientes, i);
+
+        pthread_mutex_lock(&mutexSocketKM);
+        enviar_operacion(socketKernelMemory, CPU_MEM_ALLOC);
+        send(socketKernelMemory, &pedido->pcb->pid, sizeof(uint32_t), 0);
+        send(socketKernelMemory, &pedido->idSegmento, sizeof(int), 0);
+        send(socketKernelMemory, &pedido->tamanio, sizeof(uint32_t), 0);
+        t_op_code resp_km;
+        recv(socketKernelMemory, &resp_km, sizeof(t_op_code), MSG_WAITALL);
+        pthread_mutex_unlock(&mutexSocketKM);
+
+        if(resp_km == RESP_OK) {
+            t_pcb* pcb = pedido->pcb;
+            list_remove(listaMemPendientes, i);
+            free(pedido);
+
+            free(pcb->blockedBy);
+            pcb->blockedBy = NULL;
+            log_info(logger, "## (%d) finalizó espera de memoria y pasa a READY", pcb->pid);
+            encolarEnReady(pcb);
+            // no incrementamos i: la lista se corrió un lugar
+        } else {
+            // sigue RESP_PENDIENTE (otra compactación en curso) o RESP_ERROR
+            // (perdió la carrera por el espacio): lo dejamos para la próxima.
+            i++;
+        }
+    }
+
+    pthread_mutex_unlock(&mutexMemPendientes);
 }

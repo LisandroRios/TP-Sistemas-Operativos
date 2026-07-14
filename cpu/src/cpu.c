@@ -196,6 +196,9 @@ void ciclo_de_instruccion(t_contexto* contexto) {
     }
 }
 
+// forward declaration: definida mas abajo, junto a solicitar_mem_alloc
+static void notificar_mem_alloc_pendiente(t_contexto* contexto, int id_segmento, uint32_t tamanio);
+
 // excecute
 void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
                            bool* modifico_pc, bool* seg_fault, bool* debe_ceder_cpu) {
@@ -253,17 +256,26 @@ void execute(t_instruccion_code codigo, char** partes, t_contexto* contexto,
             *modifico_pc = true;
             break;
 
-        // MEM_ALLOC/MEM_FREE: el Scheduler reenvia el pedido a Kernel Memory y espera la
-        // respuesta (RESP_OK/RESP_ERROR); nunca ceden la CPU, el proceso sigue ejecutando.
+        // MEM_ALLOC: el Scheduler reenvia el pedido a Kernel Memory. Si entra de una,
+        // no cede la CPU (caso comun). Si hace falta compactar, el proceso se bloquea
+        // hasta que el Scheduler consiga crear el segmento pendiente.
+        // MEM_FREE: el Scheduler reenvia el pedido; nunca cede la CPU, no hay caso pendiente.
         case MEM_ALLOC: {
             int id_segmento = atoi(partes[1]);
             uint32_t tamanio = (uint32_t)atoi(partes[2]);
-            if (!solicitar_mem_alloc(contexto, id_segmento, tamanio)) {
-                log_error(logger_cpu, "PID: %d - Kernel Memory rechazo MEM_ALLOC segmento %d", contexto->pid, id_segmento);
-            }
+            t_resultado_mem_alloc resultado = solicitar_mem_alloc(contexto, id_segmento, tamanio);
             contexto->registros.PC++;
             *modifico_pc = true;
-            *debe_ceder_cpu = false;
+
+            if (resultado == MEM_ALLOC_PENDIENTE) {
+                notificar_mem_alloc_pendiente(contexto, id_segmento, tamanio);
+                *debe_ceder_cpu = true;
+            } else {
+                if (resultado == MEM_ALLOC_ERROR) {
+                    log_error(logger_cpu, "PID: %d - Kernel Memory rechazo MEM_ALLOC segmento %d", contexto->pid, id_segmento);
+                }
+                *debe_ceder_cpu = false;
+            }
             break;
         }
         case MEM_FREE: {
@@ -495,16 +507,17 @@ bool esperar_confirmacion_mutex_lock(t_contexto* contexto) {
     }
 }
 
-// Espera bloqueante la respuesta (RESP_OK/RESP_ERROR) del Scheduler a un pedido
-// CPU_MEM_ALLOC/CPU_MEM_FREE. Mismo patron que esperar_confirmacion_mutex_lock:
-// si llega una interrupcion entrelazada, la drena y la deja pendiente.
-static bool esperar_respuesta_mem(t_contexto* contexto) {
+// Espera bloqueante la respuesta (RESP_OK/RESP_ERROR/RESP_PENDIENTE) del
+// Scheduler a un pedido CPU_MEM_ALLOC/CPU_MEM_FREE. Mismo patron que
+// esperar_confirmacion_mutex_lock: si llega una interrupcion entrelazada,
+// la drena y la deja pendiente.
+static t_resultado_mem_alloc esperar_respuesta_mem(t_contexto* contexto) {
     while (1) {
         t_op_code cod_op;
         int n = recv(fd_kernel_dispatch, &cod_op, sizeof(t_op_code), MSG_WAITALL);
         if (n <= 0) {
             log_error(logger_cpu, "PID: %d - Se perdio la conexion con el Kernel Scheduler esperando respuesta de MEM_ALLOC/MEM_FREE", contexto->pid);
-            return false;
+            return MEM_ALLOC_ERROR;
         }
 
         if (cod_op == SCHED_INTERRUPCION_CPU) {
@@ -520,21 +533,95 @@ static bool esperar_respuesta_mem(t_contexto* contexto) {
             continue;
         }
 
-        return cod_op == RESP_OK;
+        if (cod_op == RESP_OK) return MEM_ALLOC_OK;
+        if (cod_op == RESP_PENDIENTE) return MEM_ALLOC_PENDIENTE;
+        return MEM_ALLOC_ERROR;
     }
 }
 
-bool solicitar_mem_alloc(t_contexto* contexto, int id_segmento, uint32_t tamanio) {
+// Refresca la tabla de segmentos local del contexto pidiendole el contexto de
+// nuevo a Kernel Memory. La CPU solo llena contexto->tabla_segmentos una vez,
+// al recibir el proceso del Scheduler; un MEM_ALLOC/MEM_FREE posterior crea o
+// elimina el segmento en Kernel Memory pero nunca actualizaba esta copia local,
+// asi que la MMU (traducir_direccion/buscar_segmento) seguia viendo la tabla
+// vieja hasta el proximo despacho -> SEG_FAULT falso sobre un segmento que
+// en realidad existe. Los registros que devuelve KM se descartan: la copia
+// local es la vigente, ya que el proceso sigue ejecutando en esta misma CPU.
+static void refrescar_tabla_segmentos(t_contexto* contexto) {
+    enviar_operacion(fd_memoria, CPU_OBTENER_CONTEXTO);
+    send(fd_memoria, &(contexto->pid), sizeof(int), 0);
+
+    t_op_code respuesta_km = recibir_opcode_km();
+    if (respuesta_km != MEM_RESPUESTA_CONTEXTO) {
+        log_error(logger_cpu, "PID: %d - Error al refrescar tabla de segmentos (resp KM: %d)",
+                  contexto->pid, respuesta_km);
+        return;
+    }
+
+    int size;
+    void* buffer = recibir_buffer(&size, fd_memoria);
+    free(buffer);
+
+    list_destroy_and_destroy_elements(contexto->tabla_segmentos, free);
+    contexto->tabla_segmentos = list_create();
+
+    uint32_t cant_segmentos;
+    recv(fd_memoria, &cant_segmentos, sizeof(uint32_t), MSG_WAITALL);
+    for (uint32_t i = 0; i < cant_segmentos; i++) {
+        int seg_size;
+        void* seg_buf = recibir_buffer(&seg_size, fd_memoria);
+        t_segmento* seg = malloc(sizeof(t_segmento));
+        memcpy(seg, seg_buf, sizeof(t_segmento));
+        free(seg_buf);
+        list_add(contexto->tabla_segmentos, seg);
+    }
+}
+
+// El proceso queda bloqueado esperando que Kernel Memory pueda crear el
+// segmento pendiente tras una compactación. Guarda el contexto (igual que
+// cualquier otro bloqueo/desalojo, vía CPU_GUARDAR_CONTEXTO) y le avisa al
+// Scheduler con el id de segmento y tamaño pendientes, para que reintente
+// cuando le llegue el aviso de memoria nueva (MEM_NUEVA_MEMORIA). No se llama
+// a devolver_al_kernel porque ese helper está pensado para las syscalls que
+// se parsean desde `partes`, y acá los valores ya vienen como int/uint32_t.
+static void notificar_mem_alloc_pendiente(t_contexto* contexto, int id_segmento, uint32_t tamanio) {
+    enviar_operacion(fd_memoria, CPU_GUARDAR_CONTEXTO);
+    send(fd_memoria, &(contexto->pid), sizeof(uint32_t), 0);
+    enviar_buffer(fd_memoria, &(contexto->registros), sizeof(t_registros));
+
+    t_op_code respuesta_km = recibir_opcode_km();
+    if (respuesta_km != RESP_OK) {
+        log_error(logger_cpu, "PID: %d - Error al guardar contexto en KM (resp: %d)", contexto->pid, respuesta_km);
+    }
+
+    enviar_operacion(fd_kernel_dispatch, CPU_SYSCALL_MEM_ALLOC_PENDIENTE);
+    send(fd_kernel_dispatch, &(contexto->pid), sizeof(uint32_t), 0);
+    send(fd_kernel_dispatch, &id_segmento, sizeof(int), 0);
+    send(fd_kernel_dispatch, &tamanio, sizeof(uint32_t), 0);
+
+    log_info(logger_cpu, "PID: %d - Bloqueado esperando memoria para el segmento %d (tamaño %d)",
+             contexto->pid, id_segmento, tamanio);
+}
+
+t_resultado_mem_alloc solicitar_mem_alloc(t_contexto* contexto, int id_segmento, uint32_t tamanio) {
     enviar_operacion(fd_kernel_dispatch, CPU_MEM_ALLOC);
     send(fd_kernel_dispatch, &(contexto->pid), sizeof(uint32_t), 0);
     send(fd_kernel_dispatch, &id_segmento, sizeof(int), 0);
     send(fd_kernel_dispatch, &tamanio, sizeof(uint32_t), 0);
-    return esperar_respuesta_mem(contexto);
+    t_resultado_mem_alloc resultado = esperar_respuesta_mem(contexto);
+    if (resultado == MEM_ALLOC_OK) {
+        refrescar_tabla_segmentos(contexto);
+    }
+    return resultado;
 }
 
 bool solicitar_mem_free(t_contexto* contexto, int id_segmento) {
     enviar_operacion(fd_kernel_dispatch, CPU_MEM_FREE);
     send(fd_kernel_dispatch, &(contexto->pid), sizeof(uint32_t), 0);
     send(fd_kernel_dispatch, &id_segmento, sizeof(int), 0);
-    return esperar_respuesta_mem(contexto);
+    bool ok = (esperar_respuesta_mem(contexto) == MEM_ALLOC_OK);
+    if (ok) {
+        refrescar_tabla_segmentos(contexto);
+    }
+    return ok;
 }

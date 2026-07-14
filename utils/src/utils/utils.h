@@ -34,6 +34,7 @@ typedef enum {
     CPU_SCHED_STDOUT,
     CPU_SYSCALL_MUTEX,
     CPU_SYSCALL_INIT_PROC,
+    CPU_SYSCALL_MEM_ALLOC_PENDIENTE, // CPU->Scheduler: el proceso se bloquea esperando que Kernel Memory pueda crear un segmento tras una compactacion. Payload: int idSegmento, uint32_t tamanio
     SCHED_INTERRUPCION_CPU,
     SCHED_RESP_MUTEX_LOCK, // Scheduler->CPU: confirmacion tras MUTEX_LOCK. Payload: uint8_t bloqueo (1=BLOCK, 0=tomo el mutex)
 
@@ -78,6 +79,7 @@ typedef enum {
     /* Genéricas */
     RESP_OK,
     RESP_ERROR,
+    RESP_PENDIENTE, // respuesta a CPU_MEM_ALLOC: no entraba por fragmentacion, se disparo compactacion, hay que reintentar mas adelante
 } t_op_code;
 
 typedef enum {

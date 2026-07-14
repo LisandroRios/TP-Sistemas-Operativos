@@ -34,6 +34,8 @@ extern t_list* listaIO;
 extern char* algoritmoActual;
 extern int rrQuantum;
 extern int suspensionTimeout;
+extern t_list* listaMemPendientes;
+extern pthread_mutex_t mutexMemPendientes;
 
 
 
@@ -51,6 +53,9 @@ typedef struct {
     char* mutexHolding; // mutex que tiene tomado, NULL si no tiene ninguno
     uint32_t dirLogica; //direccion para kernelMemory
     time_t tiempoSuspension; // momento en que entro a SUSPBLOCK, para ordenar la des-suspension
+    int generacionBloqueo; // se incrementa cada vez que entra a BLOCK, para que
+                            // un timerSuspension de un bloqueo viejo (ya resuelto)
+                            // no confunda un bloqueo nuevo con el que lo lanzó
 } t_pcb;
 
 // typedef struct {
@@ -106,6 +111,18 @@ typedef struct {
     t_pcb* pcb;
 } t_cpu_ejecutando;
 
+// Un MEM_ALLOC que quedó bloqueado por fragmentación (Kernel Memory respondió
+// RESP_PENDIENTE): guarda lo necesario para poder reintentar el mismo pedido
+// más adelante, cuando llegue el aviso de que hay memoria nueva.
+// Deliberadamente NO es SUSP_READY: ese estado es para procesos que ya fueron
+// suspendidos de verdad (segmentos movidos a SWAP); acá el proceso nunca tocó
+// el SWAP, solo le falta crear UN segmento nuevo que no entraba.
+typedef struct {
+    t_pcb* pcb;
+    int idSegmento;
+    uint32_t tamanio;
+} t_pedido_mem_pendiente;
+
 
 t_pcb* crearPcb(int pid, char* scriptPath, int priority);
 t_pcb* buscarPcb(uint32_t pid);
@@ -124,6 +141,7 @@ void manejarDesalojo(int socketCliente);
 void manejarSyscallIO(int socketCliente);
 bool manejarSyscallMutex(int socketCliente);
 void manejarSyscallMem(int socketCliente, t_op_code tipo);
+void manejarMemAllocPendiente(int socketCliente);
 void manejarFinIO(int socketIO);
 t_modulo_io* buscarModuloPorSocket(int socketIO);
 void crearMutex(char* nombre);

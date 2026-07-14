@@ -83,8 +83,10 @@ void atender_scheduler(int socket) {
             t_proceso* p = buscar_proceso(pid);
             if (p != NULL) {
                 // Llamamos a la función modular de memoria.c
-                bool ok = crear_segmento(p, id_segmento, tam);
-                t_op_code respuesta = ok ? RESP_OK : RESP_ERROR;
+                t_resultado_alloc resultado = crear_segmento(p, id_segmento, tam);
+                t_op_code respuesta = (resultado == ALLOC_OK) ? RESP_OK
+                                     : (resultado == ALLOC_PENDIENTE) ? RESP_PENDIENTE
+                                     : RESP_ERROR;
                 send(socket, &respuesta, sizeof(t_op_code), 0);
             } else {
                 t_op_code respuesta = RESP_ERROR;
@@ -109,20 +111,6 @@ void atender_scheduler(int socket) {
                 t_op_code respuesta = RESP_ERROR;
                 send(socket, &respuesta, sizeof(t_op_code), 0);
             }
-            break;
-        }
-
-        // NUEVO: Coordinación de Compactación
-        case MEM_NOTIFICAR_COMPACTACION: {
-            log_info(logger, "## Scheduler solicitó compactación");
-            
-            pthread_mutex_lock(&mutex_memoria);
-            compactar_memoria();
-            pthread_mutex_unlock(&mutex_memoria);
-
-            // Avisamos al Scheduler que ya puede reanudar la ejecución
-            t_op_code respuesta = MEM_FIN_COMPACTACION;
-            send(socket, &respuesta, sizeof(t_op_code), 0);
             break;
         }
 

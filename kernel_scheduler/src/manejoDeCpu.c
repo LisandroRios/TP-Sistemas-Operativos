@@ -47,6 +47,10 @@ void* manejarConexionCpu(int socketCliente) {
                 manejarSyscallMem(socketCliente, op);
                 liberaCpu = false; // no ceden la CPU, el proceso sigue ejecutando
                 break;
+            case CPU_SYSCALL_MEM_ALLOC_PENDIENTE:
+                manejarMemAllocPendiente(socketCliente);
+                // liberaCpu queda true: el proceso se bloquea, la CPU se libera.
+                break;
             default:
                 log_error(logger,  "interrupcion desconocida");
         }
@@ -71,15 +75,21 @@ void encolarCpu(int socketCliente) {
     pthread_mutex_unlock(&mutexDispatcher);
 }
 
-void manejarDesalojo(int socketCliente) {
-    // Recibo pid y motivo
-    uint32_t pid;
-    uint32_t motivo;
-    recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
-    recv(socketCliente, &motivo, sizeof(uint32_t), MSG_WAITALL);
-    log_debug(logger, "## [DEBUG] Desalojo recibido - pid=%d motivo=%d", pid, motivo);
-
-    // Sacamos a la CPU de la lista de CPUs ejecutando
+// Saca de cpusEjecutando la entrada correspondiente a este socket. Hay que
+// llamarla en TODA transicion que saque a un proceso de EXEC: tanto un
+// desalojo completo (quantum/exit/segfault/prioridad/compactacion, en
+// manejarDesalojo) como un bloqueo (IO en manejarSyscallIO, o mutex ocupado
+// en manejarSyscallMutex). Si un bloqueo no la saca, la entrada vieja queda
+// pisando: como hay menos CPUs que dispatchs a lo largo de una corrida, varias
+// entradas terminan compartiendo el mismo socket, y la proxima vez que se
+// busque "la" entrada de ese socket para removerla (por desalojo real) se
+// puede sacar la entrada equivocada, dejando una entrada colgante (con pcb
+// ya liberado) y ademas inflando list_size(cpusEjecutando) por encima de la
+// cantidad real de CPUs ejecutando. Eso rompe el conteo de
+// cpusPendientesDesalojo que usa la compactacion: el contador arranca mas
+// alto de lo real y nunca llega a 0, y el RESP_OK que Kernel Memory espera
+// para poder compactar no se manda nunca.
+static void quitarCpuEjecutando(int socketCliente) {
     pthread_mutex_lock(&mutexCpusEjecutando);
     for(int i = 0; i < list_size(cpusEjecutando); i++) {
         t_cpu_ejecutando* cpuExec = list_get(cpusEjecutando, i);
@@ -90,6 +100,17 @@ void manejarDesalojo(int socketCliente) {
         }
     }
     pthread_mutex_unlock(&mutexCpusEjecutando);
+}
+
+void manejarDesalojo(int socketCliente) {
+    // Recibo pid y motivo
+    uint32_t pid;
+    uint32_t motivo;
+    recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+    recv(socketCliente, &motivo, sizeof(uint32_t), MSG_WAITALL);
+    log_debug(logger, "## [DEBUG] Desalojo recibido - pid=%d motivo=%d", pid, motivo);
+
+    quitarCpuEjecutando(socketCliente);
 
     t_pcb* pcb = buscarPcb(pid);
 
@@ -200,6 +221,9 @@ void manejarSyscallIO(int socketCliente) {
     recv(socketCliente, &tipoIO, sizeof(uint8_t), MSG_WAITALL);
     log_debug(logger, "## [DEBUG] SyscallIO recibida - pid=%d tipo=%d", pid, tipoIO);
 
+    // El proceso se bloquea (SLEEP/STDIN/STDOUT): deja EXEC en esta CPU.
+    quitarCpuEjecutando(socketCliente);
+
     t_pcb* pcb = buscarPcb(pid);
     if (pcb == NULL) {
         log_error(logger, "## SyscallIO recibida para un PID inexistente (%d), tipo %d - se ignora", pid, tipoIO);
@@ -213,8 +237,9 @@ void manejarSyscallIO(int socketCliente) {
 
             pcb->estado = BLOCK;
             pcb->blockedBy = strdup("SLEEP");
+            pcb->generacionBloqueo++;
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
-            lanzarTimerSuspension(pid);
+            lanzarTimerSuspension(pid, pcb->generacionBloqueo);
 
             t_modulo_io* modulo = buscarModulo(SCHED_IO_SLEEP);
             if (modulo == NULL) {
@@ -246,8 +271,9 @@ void manejarSyscallIO(int socketCliente) {
             pcb->estado = BLOCK;
             pcb->dirLogica = dirLogica;
             pcb->blockedBy = strdup("STDIN");
+            pcb->generacionBloqueo++;
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
-            lanzarTimerSuspension(pid);
+            lanzarTimerSuspension(pid, pcb->generacionBloqueo);
 
             t_modulo_io* moduloSTDIN = buscarModulo(SCHED_IO_STDIN);
             if (moduloSTDIN == NULL) {
@@ -277,8 +303,9 @@ void manejarSyscallIO(int socketCliente) {
 
             pcb->estado = BLOCK;
             pcb->blockedBy = strdup("STDOUT");
+            pcb->generacionBloqueo++;
             log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
-            lanzarTimerSuspension(pid);
+            lanzarTimerSuspension(pid, pcb->generacionBloqueo);
 
             // Enviamos datos a Kernel Memory
             pthread_mutex_lock(&mutexSocketKM);
@@ -337,6 +364,7 @@ bool manejarSyscallMutex(int socketCliente) {
             send(socketCliente, &bloqueoU8, sizeof(uint8_t), 0);
         }
         free(nombreMutex);
+        quitarCpuEjecutando(socketCliente); // se libera igual, ver return true de abajo
         return true; // estado ya inconsistente: no dejamos la CPU huérfana
     }
 
@@ -350,6 +378,9 @@ bool manejarSyscallMutex(int socketCliente) {
         case MUTEX_LOCK: {
             bool bloqueo = lockMutex(pcb, nombreMutex); // true = quedó BLOCK, false = tomó el mutex
             liberaCpu = bloqueo; // si bloqueó, SÍ hay que liberar/reencolar la CPU
+            if (bloqueo) {
+                quitarCpuEjecutando(socketCliente); // deja EXEC en esta CPU
+            }
             uint8_t bloqueoU8 = bloqueo ? 1 : 0;
             enviar_operacion(socketCliente, SCHED_RESP_MUTEX_LOCK);
             send(socketCliente, &bloqueoU8, sizeof(uint8_t), 0);
@@ -391,4 +422,48 @@ void manejarSyscallMem(int socketCliente, t_op_code tipo) {
     pthread_mutex_unlock(&mutexSocketKM);
 
     send(socketCliente, &respuesta, sizeof(t_op_code), 0);
+}
+
+// La CPU nos avisa que el proceso quedó bloqueado esperando que Kernel Memory
+// pueda crear un segmento que no entraba por fragmentación (ya se disparó una
+// compactación en segundo plano). Guardamos el pedido (pid, id de segmento,
+// tamaño) para reintentarlo más adelante, cuando llegue el aviso de memoria
+// nueva (ver intentarRetomarMemAllocPendientes en manejoDeKM.c).
+void manejarMemAllocPendiente(int socketCliente) {
+    uint32_t pid;
+    int idSegmento;
+    uint32_t tamanio;
+    recv(socketCliente, &pid, sizeof(uint32_t), MSG_WAITALL);
+    recv(socketCliente, &idSegmento, sizeof(int), MSG_WAITALL);
+    recv(socketCliente, &tamanio, sizeof(uint32_t), MSG_WAITALL);
+    log_debug(logger, "## [DEBUG] MemAllocPendiente recibido - pid=%d segmento=%d tamanio=%d",
+              pid, idSegmento, tamanio);
+
+    quitarCpuEjecutando(socketCliente); // el proceso deja EXEC en esta CPU
+
+    t_pcb* pcb = buscarPcb(pid);
+    if (pcb == NULL) {
+        log_error(logger, "## MemAllocPendiente recibido para un PID inexistente (%d) - se ignora", pid);
+        return;
+    }
+
+    pcb->estado = BLOCK;
+    if (pcb->blockedBy != NULL) free(pcb->blockedBy);
+    pcb->blockedBy = strdup("MEM_ALLOC");
+    // No lanzamos timer de suspension para este bloqueo (ver limitaciones en
+    // el markdown de fixes), pero igual incrementamos la generacion: si habia
+    // un timer viejo de un bloqueo anterior (SLEEP/STDIN/STDOUT/mutex) todavia
+    // corriendo en segundo plano, esto lo invalida para que no confunda este
+    // bloqueo nuevo con el que lo lanzó.
+    pcb->generacionBloqueo++;
+    log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pid);
+
+    t_pedido_mem_pendiente* pedido = malloc(sizeof(t_pedido_mem_pendiente));
+    pedido->pcb = pcb;
+    pedido->idSegmento = idSegmento;
+    pedido->tamanio = tamanio;
+
+    pthread_mutex_lock(&mutexMemPendientes);
+    list_add(listaMemPendientes, pedido);
+    pthread_mutex_unlock(&mutexMemPendientes);
 }

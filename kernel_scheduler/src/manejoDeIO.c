@@ -59,11 +59,17 @@ void manejarFinIO(int socketIO) {
             void* bytes = recibir_buffer(&tamanio, socketIO);
 
             pthread_mutex_lock(&mutexSocketKM);
-            t_op_code codigoOp = CPU_MEM_ESCRIBIR;
+            t_op_code codigoOp = SCHED_MEM_ESCRIBIR;
             send(socketKernelMemory, &codigoOp, sizeof(t_op_code), 0);
             send(socketKernelMemory, &pid, sizeof(uint32_t), 0);
             send(socketKernelMemory, &pcb->dirLogica, sizeof(uint32_t), 0);
             enviar_buffer(socketKernelMemory, bytes, tamanio);
+
+            t_op_code respuesta_km;
+            recv(socketKernelMemory, &respuesta_km, sizeof(t_op_code), MSG_WAITALL);
+            if (respuesta_km != RESP_OK) {
+                log_error(logger, "## (%d) KM no pudo escribir el contenido de STDIN (resp: %d)", pid, respuesta_km);
+            }
             pthread_mutex_unlock(&mutexSocketKM);
             free(bytes);
         }

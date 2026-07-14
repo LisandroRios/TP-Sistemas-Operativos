@@ -37,6 +37,8 @@ int rrQuantum;
 int suspensionTimeout;
 t_list* listaIO = NULL;
 t_list* listaPcbs = NULL;
+t_list* listaMemPendientes = NULL;
+pthread_mutex_t mutexMemPendientes = PTHREAD_MUTEX_INITIALIZER;
 pthread_t hiloDispatcher;
 
 void* manejarCliente(void* arg) {

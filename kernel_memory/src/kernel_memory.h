@@ -58,15 +58,24 @@ typedef struct {
 typedef struct {
     char* ip;
     char* puerto;
-    int socket_fd;       
-    uint32_t base_fisica; 
+    int socket_fd;
+    uint32_t base_fisica;
     uint32_t tamaño;
 } t_info_memory_stick;
+
+// Resultado de intentar crear un segmento: ALLOC_PENDIENTE distingue el caso
+// de fragmentacion externa (se disparo una compactacion, hay que reintentar
+// mas adelante) de un ALLOC_ERROR real (no entra ni compactando).
+typedef enum {
+    ALLOC_OK,
+    ALLOC_ERROR,
+    ALLOC_PENDIENTE
+} t_resultado_alloc;
 
 // ─── FUNCIONES DE MEMORIA (memoria.c) ──────────────────────────────────────
 void inicializar_estructuras_memoria();
 void registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamaño);
-bool crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño);
+t_resultado_alloc crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño);
 void eliminar_segmento(t_proceso* proceso, int id_segmento);
 void compactar_memoria();
 void suspender_proceso(t_proceso* proceso);

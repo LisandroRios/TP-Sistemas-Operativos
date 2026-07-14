@@ -58,7 +58,7 @@ void atender_cpu(int socket) {
             send(socket, &cant_segmentos, sizeof(int), 0);
             for(int i = 0; i < cant_segmentos; i++) {
                 t_segmento* seg = list_get(proceso->tabla_segmentos, i);
-                send(socket, seg, sizeof(t_segmento), 0);
+                enviar_buffer(socket, seg, sizeof(t_segmento));
             }
             pthread_mutex_unlock(&mutex_procesos);
             break;

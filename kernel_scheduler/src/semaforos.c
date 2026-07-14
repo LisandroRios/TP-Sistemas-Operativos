@@ -41,6 +41,7 @@ bool lockMutex(t_pcb* pcb, char* nombre) {
         // mutex ocupado, el proceso pasa a BLOCK
         pcb->estado = BLOCK;
         pcb->blockedBy = strdup(nombre);
+        pcb->generacionBloqueo++;
         list_add(mutex->colaEspera, pcb);
 
         // herencia de prioridades
@@ -56,7 +57,7 @@ bool lockMutex(t_pcb* pcb, char* nombre) {
             }
         }
         log_info(logger, "## (%d) Pasa del estado EXEC al estado BLOCK", pcb->pid);
-        lanzarTimerSuspension(pcb->pid);
+        lanzarTimerSuspension(pcb->pid, pcb->generacionBloqueo);
         return true;
     }
 }

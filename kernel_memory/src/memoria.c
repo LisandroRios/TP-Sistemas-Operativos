@@ -6,6 +6,88 @@ void inicializar_estructuras_memoria() {
     memoria_total_sistema = 0;
 }
 
+// Serializa todo el acceso (lecturas y escrituras) al socket de notificaciones
+// hacia el Scheduler: por ahí viajan tanto los avisos "fire and forget"
+// (MEM_NUEVA_MEMORIA, MEM_FIN_COMPACTACION) como el pedido de compactación,
+// que además espera una respuesta puntual del Scheduler.
+static pthread_mutex_t mutex_notif_scheduler = PTHREAD_MUTEX_INITIALIZER;
+
+// Evita lanzar dos compactaciones en simultáneo si varios MEM_ALLOC fallan
+// por fragmentación mientras ya hay una en curso.
+static pthread_mutex_t mutex_compactacion_flag = PTHREAD_MUTEX_INITIALIZER;
+static bool compactacion_en_curso = false;
+
+// Le avisa al Scheduler que hay memoria disponible para que intente
+// des-suspender procesos (SUSP. READY -> READY). Se llama cada vez que
+// aparece espacio nuevo: se libera un segmento, se conecta un Memory Stick,
+// o termina una compactación. Si el Scheduler todavia no completo el
+// handshake del canal de notificaciones, no hay a quien avisarle.
+static void notificar_memoria_liberada() {
+    pthread_mutex_lock(&mutex_notif_scheduler);
+    if (socket_notif_scheduler != -1) {
+        enviar_operacion(socket_notif_scheduler, MEM_NUEVA_MEMORIA);
+    }
+    pthread_mutex_unlock(&mutex_notif_scheduler);
+}
+
+static void notificar_fin_compactacion() {
+    pthread_mutex_lock(&mutex_notif_scheduler);
+    if (socket_notif_scheduler != -1) {
+        enviar_operacion(socket_notif_scheduler, MEM_FIN_COMPACTACION);
+    }
+    pthread_mutex_unlock(&mutex_notif_scheduler);
+}
+
+// Corre en un hilo aparte para no bloquear al CPU que disparó la fragmentación:
+// ese CPU ya recibió su RESP_ERROR (ver crear_segmento) y sigue su ejecución
+// con normalidad, así que puede ser desalojado como cualquier otro mientras
+// esperamos acá la confirmación del Scheduler. Si esto se esperara en el mismo
+// hilo que atiende el pedido de MEM_ALLOC, se generaría un deadlock: ese CPU
+// nunca podría reportar su propio desalojo porque seguiría bloqueado esperando
+// la respuesta a la syscall que todavía no le contestamos.
+static void* hilo_solicitar_compactacion(void* arg) {
+    (void)arg;
+
+    pthread_mutex_lock(&mutex_notif_scheduler);
+    bool ok = (socket_notif_scheduler != -1);
+    if (ok) {
+        enviar_operacion(socket_notif_scheduler, MEM_NOTIFICAR_COMPACTACION);
+
+        t_op_code confirmacion;
+        int n = recv(socket_notif_scheduler, &confirmacion, sizeof(t_op_code), MSG_WAITALL);
+        ok = (n > 0 && confirmacion == RESP_OK);
+    }
+    pthread_mutex_unlock(&mutex_notif_scheduler);
+
+    if (ok) {
+        pthread_mutex_lock(&mutex_memoria);
+        compactar_memoria(); // ya manda MEM_FIN_COMPACTACION y MEM_NUEVA_MEMORIA
+        pthread_mutex_unlock(&mutex_memoria);
+    } else {
+        log_error(logger, "## No se pudo completar la compactación (Scheduler no confirmó el desalojo)");
+    }
+
+    pthread_mutex_lock(&mutex_compactacion_flag);
+    compactacion_en_curso = false;
+    pthread_mutex_unlock(&mutex_compactacion_flag);
+    return NULL;
+}
+
+// Dispara la compactación en segundo plano si no hay una ya en curso.
+static void solicitar_compactacion_si_hace_falta() {
+    pthread_mutex_lock(&mutex_compactacion_flag);
+    if (compactacion_en_curso) {
+        pthread_mutex_unlock(&mutex_compactacion_flag);
+        return; // ya hay una compactación en marcha, no hace falta pedir otra
+    }
+    compactacion_en_curso = true;
+    pthread_mutex_unlock(&mutex_compactacion_flag);
+
+    pthread_t hilo;
+    pthread_create(&hilo, NULL, hilo_solicitar_compactacion, NULL);
+    pthread_detach(hilo);
+}
+
 // Cuando se conecta un MS, agrandamos la memoria global
 void registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamaño) {
     t_info_memory_stick* ms = malloc(sizeof(t_info_memory_stick));
@@ -13,11 +95,11 @@ void registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamañ
     ms->puerto = strdup(puerto);
     ms->socket_fd = socket;
     ms->tamaño = tamaño;
-    
+
     pthread_mutex_lock(&mutex_memoria);
-    
+
     // Este memory stick arranca donde terminó el anterior
-    ms->base_fisica = memoria_total_sistema; 
+    ms->base_fisica = memoria_total_sistema;
     memoria_total_sistema += tamaño;
 
     list_add(lista_memory_sticks, ms);
@@ -27,20 +109,22 @@ void registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamañ
     nuevo_hueco->base = ms->base_fisica;
     nuevo_hueco->tamaño = tamaño;
     list_add(lista_huecos_libres, nuevo_hueco);
-    
+
     pthread_mutex_unlock(&mutex_memoria);
 
-    log_info(logger, "## Memory Stick registrado - Base: %d, Tamaño: %d. Memoria total: %d", 
+    log_info(logger, "## Memory Stick registrado - Base: %d, Tamaño: %d. Memoria total: %d",
              ms->base_fisica, tamaño, memoria_total_sistema);
+
+    notificar_memoria_liberada();
 }
 
 // TODO: Implementar algoritmos de asignación
-bool crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño) {
+t_resultado_alloc crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño) {
     // 1. Validación estricta del enunciado
     if (tamaño > (uint32_t)segment_max_size) {
-        log_error(logger, "PID: %d - El tamaño %d supera el SEGMENT_MAX_SIZE (%d)", 
+        log_error(logger, "PID: %d - El tamaño %d supera el SEGMENT_MAX_SIZE (%d)",
                   proceso->pid, tamaño, segment_max_size);
-        return false;
+        return ALLOC_ERROR;
     }
 
     pthread_mutex_lock(&mutex_memoria);
@@ -76,13 +160,17 @@ bool crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño) {
         pthread_mutex_unlock(&mutex_memoria);
         
         if (total_libre >= tamaño) {
-            log_info(logger, "PID: %d - Fragmentación externa detectada. Se requiere compactación.", proceso->pid);
-            // Retornamos false, pero no lanzamos Out of Memory.
-            // El Scheduler es quien debe iniciar la compactación.
+            log_info(logger, "PID: %d - Fragmentación externa detectada. Se solicita compactación.", proceso->pid);
+            // Disparamos la compactación en segundo plano. El llamador (KM
+            // scheduler.c) traduce ALLOC_PENDIENTE en RESP_PENDIENTE, y el
+            // Scheduler bloquea al proceso y reintenta este mismo pedido
+            // cuando le llegue el aviso de que hay memoria nueva.
+            solicitar_compactacion_si_hace_falta();
+            return ALLOC_PENDIENTE;
         } else {
             log_error(logger, "PID: %d - Out of Memory. El sistema no cuenta con espacio suficiente.", proceso->pid);
         }
-        return false;
+        return ALLOC_ERROR;
     }
 
     // 4. Asignación y creación del Segmento
@@ -110,7 +198,7 @@ bool crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño) {
     }
 
     pthread_mutex_unlock(&mutex_memoria);
-    return true;
+    return ALLOC_OK;
 }
     // 1. Validar que el tamaño no supere segment_max_size
     // 2. Elegir el hueco según allocation_strategy (FIRST, BEST, WORST)
@@ -186,6 +274,13 @@ void compactar_memoria() {
     }
 
     log_info(logger, "## Fin de compactación");
+
+    // Primero el fin de compactación (así el Scheduler baja la bandera
+    // `compactando`) y recién después el aviso de memoria nueva: si se
+    // mandaran al revés, intentarDesuspenderProcesos() en el Scheduler
+    // ignoraría el aviso porque todavía se cree que sigue compactando.
+    notificar_fin_compactacion();
+    notificar_memoria_liberada();
 }
 
 // eliminar segmentos
@@ -194,6 +289,7 @@ void eliminar_segmento(t_proceso* proceso, int id_segmento) {
 
     t_segmento* segmento_a_borrar = NULL;
     int index = -1;
+    bool se_libero_espacio = false;
 
     // 1. Buscar el segmento en la tabla del proceso
     for (int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
@@ -224,11 +320,17 @@ void eliminar_segmento(t_proceso* proceso, int id_segmento) {
         // 5. Consolidación de huecos libres
         consolidar_huecos();
 
+        se_libero_espacio = true;
+
     } else {
         log_error(logger, "Error: Segmento %d no encontrado en PID %d", id_segmento, proceso->pid);
     }
 
     pthread_mutex_unlock(&mutex_memoria);
+
+    if (se_libero_espacio) {
+        notificar_memoria_liberada();
+    }
 }
 
 // Suspender un proceso: mover todos sus segmentos a SWAP

@@ -37,6 +37,15 @@ typedef enum {
     OP_ERROR
 } t_instruccion_code;
 
+// Resultado de pedir un MEM_ALLOC: MEM_ALLOC_PENDIENTE distingue el caso de
+// fragmentacion externa (el proceso se bloquea y el Scheduler reintenta
+// cuando termine la compactacion) de un MEM_ALLOC_ERROR real.
+typedef enum {
+    MEM_ALLOC_OK,
+    MEM_ALLOC_ERROR,
+    MEM_ALLOC_PENDIENTE
+} t_resultado_mem_alloc;
+
 //-------------------- VARIABLES GLOBALES ----------------------
 
 extern t_log* logger_cpu;
@@ -75,10 +84,14 @@ void chequear_interrupcion_no_bloqueante();
 // Si en el medio llega una SCHED_INTERRUPCION_CPU, la drena y la deja pendiente
 // para el proximo Check Interrupt, sin perderla.
 bool esperar_confirmacion_mutex_lock(t_contexto* contexto);
-// MEM_ALLOC/MEM_FREE: piden al Scheduler que reenvie la operacion a Kernel Memory
-// (no ceden la CPU, el proceso sigue ejecutando en la misma CPU). Devuelven true
-// si Kernel Memory respondio RESP_OK.
-bool solicitar_mem_alloc(t_contexto* contexto, int id_segmento, uint32_t tamanio);
+// MEM_ALLOC: le pide al Scheduler que reenvie la operacion a Kernel Memory.
+// Si vuelve MEM_ALLOC_OK, ya se refresco la tabla de segmentos local y el
+// proceso sigue en la misma CPU. Si vuelve MEM_ALLOC_PENDIENTE, el llamador
+// (execute(), case MEM_ALLOC) debe ceder la CPU: ya se le avisó al Scheduler
+// que el proceso queda bloqueado esperando que termine una compactación.
+t_resultado_mem_alloc solicitar_mem_alloc(t_contexto* contexto, int id_segmento, uint32_t tamanio);
+// MEM_FREE: no tiene caso "pendiente" (liberar nunca requiere compactar), sigue
+// devolviendo true/false (RESP_OK/RESP_ERROR), nunca cede la CPU.
 bool solicitar_mem_free(t_contexto* contexto, int id_segmento);
 
 

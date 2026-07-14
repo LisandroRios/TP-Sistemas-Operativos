@@ -10,6 +10,7 @@ void manejarInitProc(int socketCliente);
 void manejarSyscallIO(int socketCliente);
 bool manejarSyscallMutex(int socketCliente);
 void manejarSyscallMem(int socketCliente, t_op_code tipo);
+void manejarMemAllocPendiente(int socketCliente);
 void finalizarProceso(t_pcb* pcb, char* motivoTexto);
 
 #endif 

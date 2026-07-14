@@ -30,6 +30,7 @@ void inicializarScheduler(bool conDesalojo, int cantColas, char** algoritmoColas
     listaPcbs = list_create();
     listaIO = list_create();
     cpusEjecutando = list_create();
+    listaMemPendientes = list_create();
 }
 
 t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
@@ -43,6 +44,7 @@ t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
     pcb->mutexHolding      = NULL;
     pcb->dirLogica         = 0;
     pcb->tiempoSuspension  = 0;
+    pcb->generacionBloqueo = 0;
 
     pthread_mutex_lock(&mutexListaPcbs);
     list_add(listaPcbs, pcb);
@@ -203,9 +205,28 @@ void* timerQuantum(void* arg) {
     return NULL;
 }
 
+// Un proceso puede bloquearse mas de una vez en su vida (SLEEP, despues
+// MEM_ALLOC pendiente, despues un mutex ocupado, etc). Cada bloqueo lanza su
+// propio timer, pero si un bloqueo termina ANTES de que se cumpla el
+// suspensionTimeout, el timer de ESE bloqueo sigue vivo en segundo plano -no
+// hay forma de cancelarlo- y puede despertarse cuando el proceso ya esta en
+// otro bloqueo completamente distinto. Sin nada mas, el timer viejo solo
+// miraba "pcb->estado == BLOCK" y confundia el bloqueo nuevo con el viejo,
+// suspendiendo al proceso por un motivo que no corresponde.
+// generacionEsperada es la "foto" del contador pcb->generacionBloqueo tomada
+// en el momento en que se lanzo ESTE timer puntual: si al despertar el
+// contador ya cambio (hubo un bloqueo nuevo en el medio), el timer sabe que
+// es viejo y no hace nada.
+typedef struct {
+    uint32_t pid;
+    int generacionEsperada;
+} t_argsTimerSuspension;
+
 static void* timerSuspension(void* arg) {
-    uint32_t pid = *(uint32_t*)arg;
-    free(arg);
+    t_argsTimerSuspension* args = (t_argsTimerSuspension*)arg;
+    uint32_t pid = args->pid;
+    int generacionEsperada = args->generacionEsperada;
+    free(args);
 
     usleep(suspensionTimeout * 1000);
 
@@ -223,7 +244,8 @@ static void* timerSuspension(void* arg) {
         }
     }
 
-    bool hayQueSuspender = (pcb != NULL && pcb->estado == BLOCK);
+    bool hayQueSuspender = (pcb != NULL && pcb->estado == BLOCK
+                             && pcb->generacionBloqueo == generacionEsperada);
     if(hayQueSuspender) {
         pcb->estado = SUSPBLOCK;
         pcb->tiempoSuspension = time(NULL);
@@ -240,12 +262,13 @@ static void* timerSuspension(void* arg) {
     return NULL;
 }
 
-void lanzarTimerSuspension(uint32_t pid) {
-    uint32_t* arg = malloc(sizeof(uint32_t));
-    *arg = pid;
+void lanzarTimerSuspension(uint32_t pid, int generacionBloqueo) {
+    t_argsTimerSuspension* args = malloc(sizeof(t_argsTimerSuspension));
+    args->pid = pid;
+    args->generacionEsperada = generacionBloqueo;
 
     pthread_t hiloTimer;
-    pthread_create(&hiloTimer, NULL, timerSuspension, arg);
+    pthread_create(&hiloTimer, NULL, timerSuspension, args);
     pthread_detach(hiloTimer);
 }
 
