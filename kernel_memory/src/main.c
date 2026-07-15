@@ -81,13 +81,15 @@ int main(int argc, char* argv[]) {
     return 0;
 }
 
-void notificar_nuevo_memory_stick(char* ip, char* puerto) {
+void notificar_nuevo_memory_stick(char* ip, char* puerto, uint32_t base_fisica, uint32_t tamaño) {
     pthread_mutex_lock(&mutex_cpus);
     for(int i = 0; i < list_size(lista_cpus); i++) {
         int* fd_cpu = list_get(lista_cpus, i);
         enviar_operacion(*fd_cpu, NUEVO_MEMORY_STICK);
         enviar_string(*fd_cpu, ip);
         enviar_string(*fd_cpu, puerto);
+        send(*fd_cpu, &base_fisica, sizeof(uint32_t), 0);
+        send(*fd_cpu, &tamaño,      sizeof(uint32_t), 0);
     }
     pthread_mutex_unlock(&mutex_cpus);
 }
@@ -118,6 +120,8 @@ void* handler_cliente(void* arg) {
                 enviar_operacion(socket, NUEVO_MEMORY_STICK);
                 enviar_string(socket, ms->ip);
                 enviar_string(socket, ms->puerto);
+                send(socket, &ms->base_fisica, sizeof(uint32_t), 0);
+                send(socket, &ms->tamaño,      sizeof(uint32_t), 0);
             }
             pthread_mutex_unlock(&mutex_memory_sticks);
 
@@ -151,8 +155,8 @@ void* handler_cliente(void* arg) {
             char* puerto = recibir_string(socket);
 
             log_info(logger, "## Memory Stick de %d bytes Conectada", tamanio);
-            registrar_nuevo_memory_stick(socket, ip, puerto, tamanio);
-            notificar_nuevo_memory_stick(ip, puerto);
+            uint32_t base_fisica = registrar_nuevo_memory_stick(socket, ip, puerto, tamanio);
+            notificar_nuevo_memory_stick(ip, puerto, base_fisica, (uint32_t)tamanio);
 
             free(ip);
             free(puerto);

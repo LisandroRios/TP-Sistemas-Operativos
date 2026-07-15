@@ -101,7 +101,9 @@ void finalizarCompactacion() {
 // Prioridad (0 = maxima) y, a igual prioridad, mayor tiempo suspendido
 // primero (tiempoSuspension mas chico = suspendido hace mas tiempo).
 static bool vaAntes(t_pcb* a, t_pcb* b) {
-    if(a->prioridad != b->prioridad) return a->prioridad < b->prioridad;
+    int prioridadA = prioridadEfectiva(a);
+    int prioridadB = prioridadEfectiva(b);
+    if(prioridadA != prioridadB) return prioridadA < prioridadB;
     return a->tiempoSuspension < b->tiempoSuspension;
 }
 
@@ -187,7 +189,7 @@ void intentarDesuspenderProcesos() {
 // y, a igual prioridad, el que llegó antes a la lista (FIFO por orden de
 // insercion, ya que un bubble sort estable no reordena elementos iguales).
 static bool pedidoVaAntes(t_pedido_mem_pendiente* a, t_pedido_mem_pendiente* b) {
-    return a->pcb->prioridad < b->pcb->prioridad;
+    return prioridadEfectiva(a->pcb) < prioridadEfectiva(b->pcb);
 }
 
 static void ordenarPedidosPorPrioridad(t_list* pedidos) {

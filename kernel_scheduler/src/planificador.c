@@ -54,11 +54,19 @@ t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
     return pcb;
 }
 
+// Prioridad "real" a efectos de scheduling: la heredada si hay una activa,
+// sino la de base. Ver comentario en planificador.h.
+int prioridadEfectiva(t_pcb* pcb) {
+    return (pcb->prioridadTemporal != -1) ? pcb->prioridadTemporal : pcb->prioridad;
+}
+
 void encolarEnReady(t_pcb* pcb) {
     pcb->estado = READY;
-    
+
+    int prioridad = prioridadEfectiva(pcb);
+
     pthread_mutex_lock(&mutexDispatcher);
-    queue_push(scheduler->readyQueues[pcb->prioridad], pcb);
+    queue_push(scheduler->readyQueues[prioridad], pcb);
     pthread_cond_signal(&condDispatcher);
     pthread_mutex_unlock(&mutexDispatcher);
 
@@ -68,19 +76,20 @@ void encolarEnReady(t_pcb* pcb) {
         pthread_mutex_lock(&mutexCpusEjecutando);
         for(int i = 0; i < list_size(cpusEjecutando); i++) {
             t_cpu_ejecutando* cpuExec = list_get(cpusEjecutando, i);
-            
-            if(cpuExec->pcb->prioridad > pcb->prioridad) {
+            int prioridadEjecutando = prioridadEfectiva(cpuExec->pcb);
+
+            if(prioridadEjecutando > prioridad) {
                 log_info(logger, "## (%d) Prioridad: %d - Desalojado por cola más prioritaria por el proceso %d con prioridad %d",
                     cpuExec->pcb->pid,
-                    cpuExec->pcb->prioridad,
+                    prioridadEjecutando,
                     pcb->pid,
-                    pcb->prioridad);
-                
-                uint32_t motivo = MOTIVO_PRIORIDAD; 
+                    prioridad);
+
+                uint32_t motivo = MOTIVO_PRIORIDAD;
                 enviar_operacion(cpuExec->socket, SCHED_INTERRUPCION_CPU);
                 send(cpuExec->socket, &cpuExec->pcb->pid, sizeof(uint32_t), 0);
                 send(cpuExec->socket, &motivo, sizeof(uint32_t), 0);
-                break; 
+                break;
             }
         }
         pthread_mutex_unlock(&mutexCpusEjecutando);
@@ -89,21 +98,23 @@ void encolarEnReady(t_pcb* pcb) {
 
 void encolarAlPrincipioDeReady(t_pcb* pcb) {
     pcb->estado = READY;
-    
+
+    int prioridad = prioridadEfectiva(pcb);
+
     pthread_mutex_lock(&mutexDispatcher);
-    
-    t_queue* colaOriginal = scheduler->readyQueues[pcb->prioridad];
+
+    t_queue* colaOriginal = scheduler->readyQueues[prioridad];
     t_queue* colaTemp = queue_create();
-    
+
     queue_push(colaTemp, pcb); // el nuevo va primero
-    
+
     while(!queue_is_empty(colaOriginal)) {
         queue_push(colaTemp, queue_pop(colaOriginal));
     }
-    
+
     queue_destroy(colaOriginal);
-    scheduler->readyQueues[pcb->prioridad] = colaTemp;
-    
+    scheduler->readyQueues[prioridad] = colaTemp;
+
     pthread_cond_signal(&condDispatcher);
     pthread_mutex_unlock(&mutexDispatcher);
 }

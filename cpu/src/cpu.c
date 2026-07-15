@@ -83,17 +83,22 @@ t_op_code recibir_opcode_km() {
             // Notificación de nuevo Memory Stick: conectar y volver a esperar
             char* ip = recibir_string(fd_memoria);
             char* puerto = recibir_string(fd_memoria);
+            uint32_t base_fisica, tamanio;
+            recv(fd_memoria, &base_fisica, sizeof(uint32_t), MSG_WAITALL);
+            recv(fd_memoria, &tamanio,     sizeof(uint32_t), MSG_WAITALL);
             int fd_ms = crear_conexion(ip, puerto);
 
             if (fd_ms >= 0) {
                 enviar_operacion(fd_ms, HANDSHAKE_CPU);
                 log_info(logger_cpu, "## Conectado a Memory Stick en %s:%s", ip, puerto);
 
-                int* fd_heap = malloc(sizeof(int));
-                *fd_heap = fd_ms;
+                t_ms_conectado* ms = malloc(sizeof(t_ms_conectado));
+                ms->fd = fd_ms;
+                ms->base = base_fisica;
+                ms->tamaño = tamanio;
 
                 pthread_mutex_lock(&mutex_memory_sticks);
-                list_add(lista_memory_sticks, fd_heap);
+                list_add(lista_memory_sticks, ms);
                 pthread_mutex_unlock(&mutex_memory_sticks);
             } else {
                 log_error(logger_cpu, "No se pudo conectar al Memory Stick en %s:%s", ip, puerto);

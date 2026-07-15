@@ -12,6 +12,15 @@ typedef struct {
     uint32_t tamaño;
 } t_segmento;
 
+// Memory Stick conectado directamente a esta CPU: fd + rango de direcciones
+// fisicas globales que cubre, para poder rutear MOV_IN/MOV_OUT/COPY_MEM al
+// stick correcto (antes siempre se usaba el primero conectado).
+typedef struct {
+    int fd;
+    uint32_t base;
+    uint32_t tamaño;
+} t_ms_conectado;
+
 //--------------------------- ENUMs ---------------------------
 
 typedef enum {

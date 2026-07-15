@@ -74,7 +74,7 @@ typedef enum {
 
 // ─── FUNCIONES DE MEMORIA (memoria.c) ──────────────────────────────────────
 void inicializar_estructuras_memoria();
-void registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamaño);
+uint32_t registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamaño);
 t_resultado_alloc crear_segmento(t_proceso* proceso, int id_segmento, uint32_t tamaño);
 void eliminar_segmento(t_proceso* proceso, int id_segmento);
 void compactar_memoria();
@@ -85,7 +85,7 @@ void dessuspender_proceso(t_proceso* proceso);
 
 // main.c
 void* handler_cliente(void* arg);
-void notificar_nuevo_memory_stick(char* ip, char* puerto);
+void notificar_nuevo_memory_stick(char* ip, char* puerto, uint32_t base_fisica, uint32_t tamaño);
 
 // procesos.c
 t_proceso* crear_proceso(uint32_t pid, char* script_path);

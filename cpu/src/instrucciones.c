@@ -131,19 +131,20 @@ bool ejecutar_jnz(char* registro, char* nueva_instruccion, t_contexto* contexto)
     return false; // si incrementa
 }
 
-// Auxiliar: determinar qué Memory Stick tiene la dirección física 
-// TODO: ahora solo tenemos que ver cuando tengamos varios MS (se simplifica con la v1.1, pero todavía falta :))
-static int obtener_fd_memory_stick(uint32_t direccion_fisica) {
-    (void)direccion_fisica; // se usará cuando haya múltiples MSs
-
+// Auxiliar: determinar qué Memory Stick tiene la dirección física, y a qué
+// offset local dentro de ese stick corresponde (los sticks se direccionan
+// desde 0 cada uno, la direccion_fisica es global sobre todos los sticks).
+static int obtener_fd_memory_stick(uint32_t direccion_fisica, uint32_t* offset_local) {
+    int fd = -1;
     pthread_mutex_lock(&mutex_memory_sticks);
-    int cantidad = list_size(lista_memory_sticks);
-    if (cantidad == 0) {
-        pthread_mutex_unlock(&mutex_memory_sticks);
-        return -1;
+    for (int i = 0; i < list_size(lista_memory_sticks); i++) {
+        t_ms_conectado* ms = list_get(lista_memory_sticks, i);
+        if (direccion_fisica >= ms->base && direccion_fisica < ms->base + ms->tamaño) {
+            fd = ms->fd;
+            *offset_local = direccion_fisica - ms->base;
+            break;
+        }
     }
-    int* fd_heap = (int*)list_get(lista_memory_sticks, 0);
-    int fd = *fd_heap;
     pthread_mutex_unlock(&mutex_memory_sticks);
     return fd;
 }
@@ -180,14 +181,15 @@ bool ejecutar_mov_in(char* registro, t_contexto* contexto) {
     uint32_t df = traducir_direccion(contexto->registros.SI, tamaño_dato, contexto, &sf);
     if (sf) return true; // ya había SEG_FAULT 
 
-    int fd_ms = obtener_fd_memory_stick(df);
+    uint32_t offset_local = 0;
+    int fd_ms = obtener_fd_memory_stick(df, &offset_local);
     if (fd_ms < 0) {
         log_error(logger_cpu, "PID: %d - MOV_IN: no hay Memory Sticks conectados", contexto->pid);
         return false; // no es un SEG_FAULT, es un error de infraestructura
     }
 
     uint32_t valor = 0;
-    ms_leer(fd_ms, df, tamaño_dato, &valor);
+    ms_leer(fd_ms, offset_local, tamaño_dato, &valor);
 
     // Log obligatorio 
     log_info(logger_cpu, "PID: %d - Acción: LEER - Dirección Física: %d - Valor: %d",
@@ -214,7 +216,8 @@ bool ejecutar_mov_out(char* registro, t_contexto* contexto) {
     uint32_t df = traducir_direccion(contexto->registros.DI, tamaño_dato, contexto, &sf);
     if (sf) return true; // ya había SEG_FAULT 
 
-    int fd_ms = obtener_fd_memory_stick(df);
+    uint32_t offset_local = 0;
+    int fd_ms = obtener_fd_memory_stick(df, &offset_local);
     if (fd_ms < 0) {
         log_error(logger_cpu, "PID: %d - MOV_OUT: no hay Memory Sticks conectados", contexto->pid);
         return false;
@@ -226,7 +229,7 @@ bool ejecutar_mov_out(char* registro, t_contexto* contexto) {
                      (uint32_t)*((uint8_t*)ptr) :
                      *((uint32_t*)ptr);
 
-    ms_escribir(fd_ms, df, tamaño_dato, &valor);
+    ms_escribir(fd_ms, offset_local, tamaño_dato, &valor);
 
     // Log obligatorio
     log_info(logger_cpu, "PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %d",
@@ -253,7 +256,8 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
     uint32_t df_destino = traducir_direccion(contexto->registros.DI, tamaño, contexto, &sf_destino);
     if (sf_destino) return true;
 
-    int fd_ms = obtener_fd_memory_stick(df_origen);
+    uint32_t offset_origen = 0;
+    int fd_ms = obtener_fd_memory_stick(df_origen, &offset_origen);
     if (fd_ms < 0) {
         log_error(logger_cpu, "PID: %d - COPY_MEM: no hay Memory Sticks conectados", contexto->pid);
         return false;
@@ -261,18 +265,19 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
 
     void* buffer = malloc(tamaño);
 
-    ms_leer(fd_ms, df_origen, tamaño, buffer);
+    ms_leer(fd_ms, offset_origen, tamaño, buffer);
     log_info(logger_cpu, "PID: %d - Acción: LEER - Dirección Física: %d - Valor: (bloque %d bytes)",
              contexto->pid, df_origen, tamaño);
 
     // Escribir en destino
-    int fd_ms_dest = obtener_fd_memory_stick(df_destino);
+    uint32_t offset_destino = 0;
+    int fd_ms_dest = obtener_fd_memory_stick(df_destino, &offset_destino);
     if (fd_ms_dest < 0) {
         log_error(logger_cpu, "PID: %d - COPY_MEM: no hay Memory Sticks para destino", contexto->pid);
         free(buffer);
         return false;
     }
-    ms_escribir(fd_ms_dest, df_destino, tamaño, buffer);
+    ms_escribir(fd_ms_dest, offset_destino, tamaño, buffer);
     log_info(logger_cpu, "PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: (bloque %d bytes)",
              contexto->pid, df_destino, tamaño);
 

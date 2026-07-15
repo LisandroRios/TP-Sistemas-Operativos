@@ -89,7 +89,7 @@ static void solicitar_compactacion_si_hace_falta() {
 }
 
 // Cuando se conecta un MS, agrandamos la memoria global
-void registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamaño) {
+uint32_t registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamaño) {
     t_info_memory_stick* ms = malloc(sizeof(t_info_memory_stick));
     ms->ip = strdup(ip);
     ms->puerto = strdup(puerto);
@@ -116,6 +116,8 @@ void registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamañ
              ms->base_fisica, tamaño, memoria_total_sistema);
 
     notificar_memoria_liberada();
+
+    return ms->base_fisica;
 }
 
 // TODO: Implementar algoritmos de asignación
@@ -235,9 +237,17 @@ static void consolidar_huecos() {
     }
 }
 
+// Segmento pendiente de reubicar durante una compactación: guarda los bytes
+// leídos de su ubicación vieja (RAM local) hasta que se le asigne la nueva
+// base y se puedan escribir en destino.
+typedef struct {
+    t_segmento* seg;
+    void* datos; // NULL si no se pudo leer (sin MS para su base vieja)
+} t_segmento_pendiente;
+
 void compactar_memoria() {
     // El mutex ya debe estar tomado por quien llama a esta función
-    
+
     log_info(logger, "## Inicio de compactación");
 
     // Simular delay de compactación
@@ -245,8 +255,13 @@ void compactar_memoria() {
     usleep(compaction_delay * 1000);
     pthread_mutex_lock(&mutex_memoria);
 
-    // Reorganizar todos los segmentos al principio de la memoria
-    uint32_t base_actual = 0;
+    // Primera pasada: leer los datos de CADA segmento desde su ubicación
+    // actual, antes de reasignar ninguna base. El reempaquetado recorre los
+    // procesos en un orden que no necesariamente coincide con el orden físico
+    // actual de los segmentos en memoria, así que si se leyera y escribiera
+    // segmento por segmento en el mismo paso, la escritura de uno podría
+    // pisar la ubicación vieja (todavía no leída) de otro.
+    t_list* pendientes = list_create();
 
     for(int i = 0; i < list_size(lista_procesos); i++) {
         t_proceso* proceso = list_get(lista_procesos, i);
@@ -254,10 +269,62 @@ void compactar_memoria() {
 
         for(int j = 0; j < list_size(proceso->tabla_segmentos); j++) {
             t_segmento* seg = list_get(proceso->tabla_segmentos, j);
-            seg->base = base_actual;
-            base_actual += seg->tamaño;
+
+            uint32_t offset_viejo = 0;
+            int socket_ms = obtener_socket_ms(seg->base, &offset_viejo);
+            void* datos = NULL;
+
+            if(socket_ms != -1) {
+                datos = malloc(seg->tamaño);
+                enviar_operacion(socket_ms, MSTICK_LEER);
+                send(socket_ms, &offset_viejo, sizeof(uint32_t), 0);
+                send(socket_ms, &seg->tamaño,  sizeof(uint32_t), 0);
+                recv(socket_ms, datos, seg->tamaño, MSG_WAITALL);
+            } else {
+                log_error(logger, "## No se encontró MS para leer el segmento %d del PID %d al compactar",
+                          seg->id, proceso->pid);
+            }
+
+            t_segmento_pendiente* pendiente = malloc(sizeof(t_segmento_pendiente));
+            pendiente->seg = seg;
+            pendiente->datos = datos;
+            list_add(pendientes, pendiente);
         }
     }
+
+    // Segunda pasada: ya con todos los datos viejos a salvo en RAM, reasignar
+    // las bases empaquetando desde el principio y escribir cada segmento en
+    // su nueva ubicación (puede caer en un Memory Stick distinto al original).
+    uint32_t base_actual = 0;
+
+    for(int i = 0; i < list_size(pendientes); i++) {
+        t_segmento_pendiente* pendiente = list_get(pendientes, i);
+        t_segmento* seg = pendiente->seg;
+
+        if(pendiente->datos != NULL) {
+            uint32_t offset_nuevo = 0;
+            int socket_ms = obtener_socket_ms(base_actual, &offset_nuevo);
+
+            if(socket_ms != -1) {
+                enviar_operacion(socket_ms, MSTICK_ESCRIBIR);
+                send(socket_ms, &offset_nuevo, sizeof(uint32_t), 0);
+                send(socket_ms, &seg->tamaño,  sizeof(uint32_t), 0);
+                send(socket_ms, pendiente->datos, seg->tamaño,   0);
+
+                t_op_code ok;
+                recv(socket_ms, &ok, sizeof(t_op_code), MSG_WAITALL);
+            } else {
+                log_error(logger, "## No se encontró MS para reubicar el segmento %d en la dirección %d al compactar",
+                          seg->id, base_actual);
+            }
+            free(pendiente->datos);
+        }
+
+        seg->base = base_actual;
+        base_actual += seg->tamaño;
+        free(pendiente);
+    }
+    list_destroy(pendientes);
 
     // Reconstruir los huecos: un solo hueco grande al final
     for(int i = 0; i < list_size(lista_huecos_libres); i++) {

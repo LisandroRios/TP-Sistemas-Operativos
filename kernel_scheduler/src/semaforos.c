@@ -87,7 +87,7 @@ void unlockMutex(t_pcb* pcb, char* nombre) {
         t_pcb* siguiente = list_get(mutex->colaEspera, 0);
         for(int i = 1; i < list_size(mutex->colaEspera); i++) {
             t_pcb* candidato = list_get(mutex->colaEspera, i);
-            if(candidato->prioridad < siguiente->prioridad) {
+            if(prioridadEfectiva(candidato) < prioridadEfectiva(siguiente)) {
                 siguiente   = candidato;
                 indiceMejor = i;
             }
