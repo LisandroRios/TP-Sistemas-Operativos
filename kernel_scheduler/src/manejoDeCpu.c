@@ -90,16 +90,38 @@ void encolarCpu(int socketCliente) {
 // alto de lo real y nunca llega a 0, y el RESP_OK que Kernel Memory espera
 // para poder compactar no se manda nunca.
 static void quitarCpuEjecutando(int socketCliente) {
+    bool removido = false;
+
     pthread_mutex_lock(&mutexCpusEjecutando);
     for(int i = 0; i < list_size(cpusEjecutando); i++) {
         t_cpu_ejecutando* cpuExec = list_get(cpusEjecutando, i);
         if(cpuExec->socket == socketCliente) {
             list_remove(cpusEjecutando, i);
             free(cpuExec);
+            removido = true;
             break;
         }
     }
     pthread_mutex_unlock(&mutexCpusEjecutando);
+
+    if(!removido) return; // no habia nada que sacar (ya se habia sacado antes)
+
+    // Cualquier transicion que saque una CPU de cpusEjecutando -no solo el
+    // desalojo completo de manejarDesalojo, tambien un bloqueo por IO/mutex/
+    // MEM_ALLOC pendiente- cuenta para el desalojo que espera una compactacion
+    // en curso. Si esto quedara solo en manejarDesalojo (como estaba antes),
+    // una CPU que se bloquea por otro camino justo cuando arranca una
+    // compactacion queda contada en cpusPendientesDesalojo pero nunca la
+    // decrementa: el contador no llega nunca a 0 y Kernel Memory se queda
+    // esperando el RESP_OK para siempre.
+    pthread_mutex_lock(&mutexCompactacion);
+    if(compactando) {
+        cpusPendientesDesalojo--;
+        if(cpusPendientesDesalojo == 0) {
+            enviar_operacion(socketNotifKernelMemory, RESP_OK);
+        }
+    }
+    pthread_mutex_unlock(&mutexCompactacion);
 }
 
 void manejarDesalojo(int socketCliente) {
@@ -147,16 +169,8 @@ void manejarDesalojo(int socketCliente) {
                 break;
         }
     }
-
-    // sin importar el motivo ni si el pcb existía: si estamos compactando decrementamos el contador
-    pthread_mutex_lock(&mutexCompactacion);
-    if(compactando) {
-        cpusPendientesDesalojo--;
-        if(cpusPendientesDesalojo == 0) {
-            enviar_operacion(socketNotifKernelMemory, RESP_OK);
-        }
-    }
-    pthread_mutex_unlock(&mutexCompactacion);
+    // El conteo de cpusPendientesDesalojo ya lo maneja quitarCpuEjecutando()
+    // más arriba, sin importar el motivo ni si el pcb existía.
 }
 
 void manejarInitProc(int socketCliente) {

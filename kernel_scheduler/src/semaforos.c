@@ -110,6 +110,9 @@ void unlockMutex(t_pcb* pcb, char* nombre) {
 
         if(estabaSuspendido) {
             log_info(logger, "## (%d) Pasa del estado SUSPBLOCK al estado SUSPREADY", siguiente->pid);
+            // Mismo criterio que en fin de IO: probamos desuspenderlo ya
+            // mismo contra la memoria actual (ver intentarDesuspenderUno).
+            intentarDesuspenderUno(siguiente);
         } else {
             log_info(logger, "## (%d) Pasa del estado BLOCK al estado READY", siguiente->pid);
             encolarEnReady(siguiente);

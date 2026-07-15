@@ -86,9 +86,11 @@ void manejarFinIO(int socketIO) {
         log_info(logger, "## (%d) finalizó IO y pasa a READY / SUSP. READY", pid);
 
         if(estabaSuspendido) {
-            // Sigue suspendido: no se encola en ready ni se despierta al dispatcher,
-            // queda esperando la des-suspension por evento de memoria.
             log_info(logger, "## (%d) Pasa del estado SUSPBLOCK al estado SUSPREADY", pid);
+            // Probamos desuspenderlo ya mismo contra la memoria actual (ver
+            // comentario de intentarDesuspenderUno). Si no entra, queda en
+            // SUSP. READY esperando el próximo aviso de memoria nueva.
+            intentarDesuspenderUno(pcb);
         } else {
             encolarEnReady(pcb);
         }

@@ -15,6 +15,7 @@ void iniciarDesalojoPorCompactacion();
 void finalizarCompactacion();
 void intentarDesuspenderProcesos();
 void intentarRetomarMemAllocPendientes();
+bool intentarDesuspenderUno(t_pcb* pcb);
 
 void* escucharKernelMemory(void* arg) {
     t_op_code op;
@@ -118,6 +119,38 @@ static void ordenarPorPrioridadYTiempo(t_list* suspendidos) {
     }
 }
 
+// Intenta desuspender un pcb puntual (ya en SUSP. READY): le pide a Kernel
+// Memory que le recree los segmentos contra la memoria que YA existe ahora
+// mismo. Si entra, lo pasa a READY. Devuelve true si se pudo.
+//
+// Se usa en dos situaciones:
+//  - Desde intentarDesuspenderProcesos() (el batch, disparado por
+//    MEM_NUEVA_MEMORIA), recorriendo todos los SUSP. READY en orden de
+//    prioridad.
+//  - Apenas un proceso suspendido termina la IO/mutex que lo tenía en
+//    SUSPBLOCK (ver manejarFinIO / unlockMutex): en ese momento no se re-
+//    intenta el batch completo, alcanza con probar a este proceso puntual
+//    contra la memoria actual. Cualquier otro SUSP.READY que ya entrara con
+//    esa misma memoria ya se habría desuspendido en un batch anterior (el
+//    disparado cuando esa memoria se liberó); si sigue ahí es porque no
+//    entra, y volver a intentarlo no cambia nada.
+bool intentarDesuspenderUno(t_pcb* pcb) {
+    pthread_mutex_lock(&mutexSocketKM);
+    enviar_operacion(socketKernelMemory, SCHED_DESSUSPENDER_PROCESO);
+    send(socketKernelMemory, &pcb->pid, sizeof(uint32_t), 0);
+    t_op_code resp_km;
+    recv(socketKernelMemory, &resp_km, sizeof(t_op_code), MSG_WAITALL);
+    pthread_mutex_unlock(&mutexSocketKM);
+
+    if(resp_km == RESP_OK) {
+        pcb->estado = READY;
+        log_info(logger, "## (%d) Pasa del estado SUSPREADY al estado READY", pcb->pid);
+        encolarEnReady(pcb);
+        return true;
+    }
+    return false; // sigue en SUSPREADY
+}
+
 void intentarDesuspenderProcesos() {
     // Defensivo: si justo estamos compactando, no tocamos memoria en el medio.
     pthread_mutex_lock(&mutexCompactacion);
@@ -143,19 +176,7 @@ void intentarDesuspenderProcesos() {
 
     for(int i = 0; i < list_size(suspendidos); i++) {
         t_pcb* pcb = list_get(suspendidos, i);
-
-        pthread_mutex_lock(&mutexSocketKM);
-        enviar_operacion(socketKernelMemory, SCHED_DESSUSPENDER_PROCESO);
-        send(socketKernelMemory, &pcb->pid, sizeof(uint32_t), 0);
-        t_op_code resp_km;
-        recv(socketKernelMemory, &resp_km, sizeof(t_op_code), MSG_WAITALL);
-        pthread_mutex_unlock(&mutexSocketKM);
-
-        if(resp_km == RESP_OK) {
-            pcb->estado = READY;
-            log_info(logger, "## (%d) Pasa del estado SUSPREADY al estado READY", pcb->pid);
-            encolarEnReady(pcb);
-        }
+        intentarDesuspenderUno(pcb);
         // con RESP_ERROR sigue en SUSPREADY: no cortamos, seguimos con el siguiente
     }
 
