@@ -120,15 +120,16 @@ void* atenderCliente(void* arg) {
 
             usleep(delay * 1000);
 
-            enviar_buffer(socket, (char*)memoria + direccion, tamanioLeer);
+            send(socket, (char*)memoria + direccion, tamanioLeer, 0);
             log_info(logger, "## Lectura de %u bytes", tamanioLeer);
         }
         else if (operacion == MSTICK_ESCRIBIR) {
-            uint32_t direccion;
+            uint32_t direccion, tamanioEscribir;
             recv(socket, &direccion, sizeof(uint32_t), MSG_WAITALL);
+            recv(socket, &tamanioEscribir, sizeof(uint32_t), MSG_WAITALL);
 
-            int tamanioEscribir;
-            void* datos = recibir_buffer(&tamanioEscribir, socket);
+            void* datos = malloc(tamanioEscribir);
+            recv(socket, datos, tamanioEscribir, MSG_WAITALL);
 
             usleep(delay * 1000);
 
@@ -136,7 +137,7 @@ void* atenderCliente(void* arg) {
             free(datos);
 
             enviar_operacion(socket, RESP_OK);
-            log_info(logger, "## Escritura de %i bytes", tamanioEscribir);
+            log_info(logger, "## Escritura de %u bytes", tamanioEscribir);
         }
     }
 
