@@ -92,6 +92,7 @@ void manejarFinIO(int socketIO) {
             // SUSP. READY esperando el próximo aviso de memoria nueva.
             intentarDesuspenderUno(pcb);
         } else {
+            cancelarTimerSuspension(pid);
             encolarEnReady(pcb);
         }
     }

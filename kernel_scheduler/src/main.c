@@ -171,6 +171,11 @@ int main(int argc, char* argv[]) {
     pthread_create(&hiloDispatcher, NULL, dispatcher, NULL);
     pthread_detach(hiloDispatcher);
 
+    // Lanzamos el hilo unico que administra todos los timers de suspension
+    pthread_t hiloTimerManager;
+    pthread_create(&hiloTimerManager, NULL, timerManager, NULL);
+    pthread_detach(hiloTimerManager);
+
     // Lanzamos el servidor multihilo
     pthread_t hiloServidor;
     pthread_create(&hiloServidor, NULL, atenderConexiones, args);

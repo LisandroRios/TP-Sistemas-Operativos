@@ -27,10 +27,6 @@ int socket_notif_scheduler = -1;
 
 int main(int argc, char* argv[]) {
 
-    // Un send() a un Memory Stick que ya se desconectó mataría el proceso
-    // entero por SIGPIPE antes de poder reportar la memoria corrupta.
-    signal(SIGPIPE, SIG_IGN);
-
     // 1. Inicialización de listas y mutex
     lista_cpus = list_create();
     lista_memory_sticks = list_create();

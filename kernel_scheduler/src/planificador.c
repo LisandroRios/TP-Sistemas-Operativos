@@ -11,6 +11,10 @@
 #include "semaforos.h"
 #include "manejoDeKM.h"
 
+static t_list* timersPendientes;
+static pthread_mutex_t mutexTimers = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  condTimers  = PTHREAD_COND_INITIALIZER;
+
 void inicializarScheduler(bool conDesalojo, int cantColas, char** algoritmoColas) {
     scheduler = malloc(sizeof(t_scheduler));
     scheduler->newQueue = queue_create(); 
@@ -31,6 +35,7 @@ void inicializarScheduler(bool conDesalojo, int cantColas, char** algoritmoColas
     listaIO = list_create();
     cpusEjecutando = list_create();
     listaMemPendientes = list_create();
+    timersPendientes = list_create();
 }
 
 t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
@@ -216,40 +221,49 @@ void* timerQuantum(void* arg) {
     return NULL;
 }
 
-// Un proceso puede bloquearse mas de una vez en su vida (SLEEP, despues
-// MEM_ALLOC pendiente, despues un mutex ocupado, etc). Cada bloqueo lanza su
-// propio timer, pero si un bloqueo termina ANTES de que se cumpla el
-// suspensionTimeout, el timer de ESE bloqueo sigue vivo en segundo plano -no
-// hay forma de cancelarlo- y puede despertarse cuando el proceso ya esta en
-// otro bloqueo completamente distinto. Sin nada mas, el timer viejo solo
-// miraba "pcb->estado == BLOCK" y confundia el bloqueo nuevo con el viejo,
-// suspendiendo al proceso por un motivo que no corresponde.
-// generacionEsperada es la "foto" del contador pcb->generacionBloqueo tomada
-// en el momento en que se lanzo ESTE timer puntual: si al despertar el
-// contador ya cambio (hubo un bloqueo nuevo en el medio), el timer sabe que
-// es viejo y no hace nada.
+// Un hilo unico (timerManager) atiende todos los timers de suspension desde
+// una cola de vencimientos, en vez de un pthread por bloqueo.
 typedef struct {
     uint32_t pid;
     int generacionEsperada;
-} t_argsTimerSuspension;
+    struct timespec vencimiento;
+} t_timerPendiente;
 
-static void* timerSuspension(void* arg) {
-    t_argsTimerSuspension* args = (t_argsTimerSuspension*)arg;
-    uint32_t pid = args->pid;
-    int generacionEsperada = args->generacionEsperada;
-    free(args);
+static void sumarMillis(struct timespec* ts, int millis) {
+    ts->tv_sec  += millis / 1000;
+    ts->tv_nsec += (long)(millis % 1000) * 1000000L;
+    if (ts->tv_nsec >= 1000000000L) {
+        ts->tv_nsec -= 1000000000L;
+        ts->tv_sec  += 1;
+    }
+}
 
-    usleep(suspensionTimeout * 1000);
+static int compararTimespec(struct timespec* a, struct timespec* b) {
+    if (a->tv_sec  != b->tv_sec)  return (a->tv_sec  < b->tv_sec)  ? -1 : 1;
+    if (a->tv_nsec != b->tv_nsec) return (a->tv_nsec < b->tv_nsec) ? -1 : 1;
+    return 0;
+}
 
-    // Buscamos el pcb a mano bajo el lock para poder chequear y mutar el
-    // estado atomicamente (buscarPcb toma y suelta el mutex por su cuenta,
-    // dejaria una ventana entre buscar y decidir).
+static int buscarIndiceMasProximo() {
+    int indice = 0;
+    t_timerPendiente* menor = list_get(timersPendientes, 0);
+    for (int i = 1; i < list_size(timersPendientes); i++) {
+        t_timerPendiente* candidato = list_get(timersPendientes, i);
+        if (compararTimespec(&candidato->vencimiento, &menor->vencimiento) < 0) {
+            menor = candidato;
+            indice = i;
+        }
+    }
+    return indice;
+}
+
+static void procesarVencimientoTimer(uint32_t pid, int generacionEsperada) {
     pthread_mutex_lock(&mutexListaPcbs);
 
     t_pcb* pcb = NULL;
-    for(int i = 0; i < list_size(listaPcbs); i++) {
+    for (int i = 0; i < list_size(listaPcbs); i++) {
         t_pcb* candidato = list_get(listaPcbs, i);
-        if(candidato->pid == pid) {
+        if (candidato->pid == pid) {
             pcb = candidato;
             break;
         }
@@ -257,7 +271,7 @@ static void* timerSuspension(void* arg) {
 
     bool hayQueSuspender = (pcb != NULL && pcb->estado == BLOCK
                              && pcb->generacionBloqueo == generacionEsperada);
-    if(hayQueSuspender) {
+    if (hayQueSuspender) {
         pcb->estado = SUSPBLOCK;
         pcb->tiempoSuspension = time(NULL);
         log_info(logger, "## (%d) Pasa del estado BLOCK al estado SUSPBLOCK", pid);
@@ -265,22 +279,82 @@ static void* timerSuspension(void* arg) {
 
     pthread_mutex_unlock(&mutexListaPcbs);
 
-    // El aviso a Kernel Memory (I/O de red) va fuera del lock.
-    if(hayQueSuspender) {
+    if (hayQueSuspender) {
         avisarSuspensionAKM(pid);
     }
+}
 
+void* timerManager(void* arg) {
+    (void)arg;
+
+    while (1) {
+        pthread_mutex_lock(&mutexTimers);
+
+        while (list_is_empty(timersPendientes)) {
+            pthread_cond_wait(&condTimers, &mutexTimers);
+        }
+
+        int indice = buscarIndiceMasProximo();
+        struct timespec vencimiento = ((t_timerPendiente*)list_get(timersPendientes, indice))->vencimiento;
+
+        // No confiamos en el puntero de arriba tras el wait: pudo cancelarse
+        // y liberarse mientras esperabamos. Revisamos todo contra el reloj real.
+        pthread_cond_timedwait(&condTimers, &mutexTimers, &vencimiento);
+
+        struct timespec ahora;
+        clock_gettime(CLOCK_REALTIME, &ahora);
+
+        t_list* vencidos = list_create();
+        int i = 0;
+        while (i < list_size(timersPendientes)) {
+            t_timerPendiente* t = list_get(timersPendientes, i);
+            if (compararTimespec(&t->vencimiento, &ahora) <= 0) {
+                list_remove(timersPendientes, i);
+                list_add(vencidos, t);
+            } else {
+                i++;
+            }
+        }
+
+        pthread_mutex_unlock(&mutexTimers);
+
+        for (int j = 0; j < list_size(vencidos); j++) {
+            t_timerPendiente* t = list_get(vencidos, j);
+            procesarVencimientoTimer(t->pid, t->generacionEsperada);
+            free(t);
+        }
+        list_destroy(vencidos);
+    }
     return NULL;
 }
 
 void lanzarTimerSuspension(uint32_t pid, int generacionBloqueo) {
-    t_argsTimerSuspension* args = malloc(sizeof(t_argsTimerSuspension));
-    args->pid = pid;
-    args->generacionEsperada = generacionBloqueo;
+    t_timerPendiente* nuevo = malloc(sizeof(t_timerPendiente));
+    nuevo->pid = pid;
+    nuevo->generacionEsperada = generacionBloqueo;
+    clock_gettime(CLOCK_REALTIME, &nuevo->vencimiento);
+    sumarMillis(&nuevo->vencimiento, suspensionTimeout);
 
-    pthread_t hiloTimer;
-    pthread_create(&hiloTimer, NULL, timerSuspension, args);
-    pthread_detach(hiloTimer);
+    pthread_mutex_lock(&mutexTimers);
+    list_add(timersPendientes, nuevo);
+    pthread_cond_signal(&condTimers); // por si este vence antes que el que se estaba esperando
+    pthread_mutex_unlock(&mutexTimers);
+}
+
+// Saca de la cola el timer pendiente de un pid, si lo hay (bloqueo resuelto
+// antes de tiempo).
+void cancelarTimerSuspension(uint32_t pid) {
+    pthread_mutex_lock(&mutexTimers);
+    for (int i = 0; i < list_size(timersPendientes); i++) {
+        t_timerPendiente* t = list_get(timersPendientes, i);
+        if (t->pid == pid) {
+            list_remove(timersPendientes, i);
+            free(t);
+            break;
+        }
+    }
+    pthread_cond_signal(&condTimers); // por si el manager estaba esperando justo a este
+    pthread_mutex_unlock(&mutexTimers);
 }
 
 t_pcb* buscarPcb(uint32_t pid) {

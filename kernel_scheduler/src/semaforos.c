@@ -115,6 +115,7 @@ void unlockMutex(t_pcb* pcb, char* nombre) {
             intentarDesuspenderUno(siguiente);
         } else {
             log_info(logger, "## (%d) Pasa del estado BLOCK al estado READY", siguiente->pid);
+            cancelarTimerSuspension(siguiente->pid);
             encolarEnReady(siguiente);
         }
     }
