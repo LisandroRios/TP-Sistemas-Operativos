@@ -159,6 +159,11 @@ void manejarDesalojo(int socketCliente) {
                 finalizarProceso(pcb, "INSTRUCCION_INVALIDA");
                 break;
 
+            case MOTIVO_MEMORIA_CORRUPTA:
+                log_error(logger, "## (%d) Pantallazo azul: memoria corrupta (Memory Stick desconectado)", pid);
+                finalizarProceso(pcb, "MEMORIA_CORRUPTA");
+                break;
+
             case MOTIVO_PRIORIDAD: // tenemos que definirlo para cuando nos llega que fue desalojado porque habia un proceso de mas prioridad.
                 log_info(logger, "## (%d) Pasa del estado EXEC al estado READY", pid);
                 encolarEnReady(pcb); // Lo volvemos a meter en READY

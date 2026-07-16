@@ -163,12 +163,20 @@ void atender_scheduler(int socket) {
                 break;
             }
 
-            enviar_operacion(socket_ms, MSTICK_LEER);
-            send(socket_ms, &offset_interno, sizeof(uint32_t), 0);
-            send(socket_ms, &tamanio,        sizeof(uint32_t), 0);
-
             void* datos = malloc(tamanio);
-            recv(socket_ms, datos, tamanio, MSG_WAITALL);
+            t_op_code op_ms = MSTICK_LEER;
+            bool ok = ms_send_check(socket_ms, &op_ms, sizeof(t_op_code))
+                   && ms_send_check(socket_ms, &offset_interno, sizeof(uint32_t))
+                   && ms_send_check(socket_ms, &tamanio,        sizeof(uint32_t))
+                   && ms_recv_check(socket_ms, datos, tamanio);
+
+            if (!ok) {
+                notificar_memoria_corrupta(pid, socket_ms);
+                t_op_code respuesta = RESP_ERROR;
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+                free(datos);
+                break;
+            }
 
             log_info(logger, "## PID: %d - Lectura - Dir. Física: %d - Tamaño: %d", pid, dir_fisica, tamanio);
 
@@ -227,13 +235,22 @@ void atender_scheduler(int socket) {
                 break;
             }
 
-            enviar_operacion(socket_ms, MSTICK_ESCRIBIR);
-            send(socket_ms, &offset_interno, sizeof(uint32_t), 0);
-            send(socket_ms, &tamanio,        sizeof(uint32_t), 0);
-            send(socket_ms, datos,           tamanio,          0);
-
+            t_op_code op_ms = MSTICK_ESCRIBIR;
             t_op_code confirmacion;
-            recv(socket_ms, &confirmacion, sizeof(t_op_code), MSG_WAITALL);
+            bool ok = ms_send_check(socket_ms, &op_ms, sizeof(t_op_code))
+                   && ms_send_check(socket_ms, &offset_interno, sizeof(uint32_t))
+                   && ms_send_check(socket_ms, &tamanio,        sizeof(uint32_t))
+                   && ms_send_check(socket_ms, datos,           tamanio)
+                   && ms_recv_check(socket_ms, &confirmacion, sizeof(t_op_code))
+                   && confirmacion == RESP_OK;
+
+            if (!ok) {
+                notificar_memoria_corrupta(pid, socket_ms);
+                t_op_code respuesta = RESP_ERROR;
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+                free(datos);
+                break;
+            }
 
             log_info(logger, "## PID: %d - Escritura - Dir. Física: %d - Tamaño: %d", pid, dir_fisica, tamanio);
 

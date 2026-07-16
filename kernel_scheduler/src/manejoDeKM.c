@@ -35,6 +35,9 @@ void* escucharKernelMemory(void* arg) {
                 intentarRetomarMemAllocPendientes();
                 intentarDesuspenderProcesos();
                 break;
+            case MEM_MEMORIA_CORRUPTA:
+                manejarMemoriaCorrupta();
+                break;
             default:
                 log_warning(logger, "## Operacion desconocida de Kernel Memory: %d", op);
                 break;
@@ -248,4 +251,26 @@ void intentarRetomarMemAllocPendientes() {
     }
 
     pthread_mutex_unlock(&mutexMemPendientes);
+}
+
+// Kernel Memory detectó que un Memory Stick se cayó a mitad de una operación
+// de este PID: sus datos se perdieron (pantallazo azul / memoria corrupta).
+// A diferencia de MOTIVO_SEG_FAULT (que llega por el socket de desalojo de
+// una CPU, con el proceso siempre en EXEC), este aviso llega por el canal
+// async y el proceso puede estar en cualquier estado con datos en RAM
+// -incluso ya finalizado por otra vía si, por ejemplo, varios accesos suyos
+// fallaron casi al mismo tiempo-, por eso el chequeo de pcb == NULL cubre
+// tanto un PID inexistente como uno ya finalizado.
+void manejarMemoriaCorrupta() {
+    uint32_t pid;
+    recv(socketNotifKernelMemory, &pid, sizeof(uint32_t), MSG_WAITALL);
+
+    t_pcb* pcb = buscarPcb(pid);
+    if (pcb == NULL) {
+        log_warning(logger, "## (%d) Aviso de memoria corrupta para un PID ya finalizado o inexistente - se ignora", pid);
+        return;
+    }
+
+    log_error(logger, "## (%d) Pantallazo azul: memoria corrupta (Memory Stick desconectado)", pid);
+    finalizarProceso(pcb, "MEMORIA_CORRUPTA");
 }

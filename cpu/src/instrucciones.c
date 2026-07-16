@@ -152,23 +152,69 @@ static int obtener_fd_memory_stick(uint32_t direccion_fisica, uint32_t* offset_l
 // ------------------- INSTRUCCIONES DE MEMORIA --------------------
 // Helpers de protocolo con el Memory Stick — encapsulan los sends repetidos.
 
+static bool send_check(int fd, const void* buf, size_t len) {
+    return send(fd, buf, len, MSG_NOSIGNAL) == (ssize_t)len;
+}
+
+static bool recv_check(int fd, void* buf, size_t len) {
+    return recv(fd, buf, len, MSG_WAITALL) == (ssize_t)len;
+}
+
+// El Memory Stick con este fd se cayó a mitad de una operación: lo sacamos
+// de la lista local de esta CPU para que ningún otro acceso (de este u otro
+// proceso despachado más adelante en esta misma CPU) vuelva a intentar
+// hablarle a un socket muerto.
+static void marcar_memory_stick_caido(int fd_ms) {
+    pthread_mutex_lock(&mutex_memory_sticks);
+    for (int i = 0; i < list_size(lista_memory_sticks); i++) {
+        t_ms_conectado* ms = list_get(lista_memory_sticks, i);
+        if (ms->fd == fd_ms) {
+            list_remove(lista_memory_sticks, i);
+            free(ms);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutex_memory_sticks);
+    close(fd_ms);
+}
+
 // Solicita una lectura al MS y almacena el resultado en `buf` (debe tener al menos `tamaño` bytes).
-static void ms_leer(int fd_ms, uint32_t df, uint32_t tamaño, void* buf) {
-    enviar_operacion(fd_ms, MSTICK_LEER);
-    send(fd_ms, &df,     sizeof(uint32_t), 0);
-    send(fd_ms, &tamaño, sizeof(uint32_t), 0);
-    recv(fd_ms, buf, tamaño, MSG_WAITALL);
+// Si el MS se cayó a mitad de la operación, ya avisó al Kernel (memoria
+// corrupta) y devuelve false: el llamador debe abortar el ciclo de
+// instrucción igual que ante un SEG_FAULT.
+static bool ms_leer(int fd_ms, uint32_t df, uint32_t tamaño, void* buf, t_contexto* contexto) {
+    t_op_code op = MSTICK_LEER;
+    bool ok = send_check(fd_ms, &op, sizeof(t_op_code))
+           && send_check(fd_ms, &df, sizeof(uint32_t))
+           && send_check(fd_ms, &tamaño, sizeof(uint32_t))
+           && recv_check(fd_ms, buf, tamaño);
+
+    if (!ok) {
+        log_error(logger_cpu, "PID: %d - Memory Stick desconectado durante una lectura: memoria corrupta", contexto->pid);
+        marcar_memory_stick_caido(fd_ms);
+        devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, MOTIVO_MEMORIA_CORRUPTA, NULL);
+    }
+    return ok;
 }
 
 // Envía una escritura al MS con el valor apuntado por `buf` (`tamaño` bytes).
-static void ms_escribir(int fd_ms, uint32_t df, uint32_t tamaño, void* buf) {
-    enviar_operacion(fd_ms, MSTICK_ESCRIBIR);
-    send(fd_ms, &df,     sizeof(uint32_t), 0);
-    send(fd_ms, &tamaño, sizeof(uint32_t), 0);
-    send(fd_ms, buf, tamaño, 0);
-
+// Mismo contrato que ms_leer: false = memoria corrupta, ya notificado.
+static bool ms_escribir(int fd_ms, uint32_t df, uint32_t tamaño, void* buf, t_contexto* contexto) {
+    t_op_code op = MSTICK_ESCRIBIR;
     t_op_code resp;
-    recv(fd_ms, &resp, sizeof(t_op_code), MSG_WAITALL);
+    bool ok = send_check(fd_ms, &op, sizeof(t_op_code))
+           && send_check(fd_ms, &df, sizeof(uint32_t))
+           && send_check(fd_ms, &tamaño, sizeof(uint32_t))
+           && send_check(fd_ms, buf, tamaño)
+           && recv_check(fd_ms, &resp, sizeof(t_op_code))
+           && resp == RESP_OK;
+
+    if (!ok) {
+        log_error(logger_cpu, "PID: %d - Memory Stick desconectado durante una escritura: memoria corrupta", contexto->pid);
+        marcar_memory_stick_caido(fd_ms);
+        devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, MOTIVO_MEMORIA_CORRUPTA, NULL);
+    }
+    return ok;
 }
 
 // MOV_IN
@@ -189,9 +235,11 @@ bool ejecutar_mov_in(char* registro, t_contexto* contexto) {
     }
 
     uint32_t valor = 0;
-    ms_leer(fd_ms, offset_local, tamaño_dato, &valor);
+    if (!ms_leer(fd_ms, offset_local, tamaño_dato, &valor, contexto)) {
+        return true; // memoria corrupta, ya se avisó al Kernel
+    }
 
-    // Log obligatorio 
+    // Log obligatorio
     log_info(logger_cpu, "PID: %d - Acción: LEER - Dirección Física: %d - Valor: %d",
              contexto->pid, df, valor);
 
@@ -229,7 +277,9 @@ bool ejecutar_mov_out(char* registro, t_contexto* contexto) {
                      (uint32_t)*((uint8_t*)ptr) :
                      *((uint32_t*)ptr);
 
-    ms_escribir(fd_ms, offset_local, tamaño_dato, &valor);
+    if (!ms_escribir(fd_ms, offset_local, tamaño_dato, &valor, contexto)) {
+        return true; // memoria corrupta, ya se avisó al Kernel
+    }
 
     // Log obligatorio
     log_info(logger_cpu, "PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: %d",
@@ -265,7 +315,10 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
 
     void* buffer = malloc(tamaño);
 
-    ms_leer(fd_ms, offset_origen, tamaño, buffer);
+    if (!ms_leer(fd_ms, offset_origen, tamaño, buffer, contexto)) {
+        free(buffer);
+        return true; // memoria corrupta, ya se avisó al Kernel
+    }
     log_info(logger_cpu, "PID: %d - Acción: LEER - Dirección Física: %d - Valor: (bloque %d bytes)",
              contexto->pid, df_origen, tamaño);
 
@@ -277,7 +330,10 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
         free(buffer);
         return false;
     }
-    ms_escribir(fd_ms_dest, offset_destino, tamaño, buffer);
+    if (!ms_escribir(fd_ms_dest, offset_destino, tamaño, buffer, contexto)) {
+        free(buffer);
+        return true; // memoria corrupta, ya se avisó al Kernel
+    }
     log_info(logger_cpu, "PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Valor: (bloque %d bytes)",
              contexto->pid, df_destino, tamaño);
 

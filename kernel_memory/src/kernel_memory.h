@@ -4,6 +4,7 @@
 #include <utils/utils.h>
 #include <commons/collections/list.h>
 #include <stdint.h>
+#include <stdbool.h>
 #include <math.h>
 
 // ─── VARIABLES GLOBALES ────────────────────────────────────────────────────
@@ -80,6 +81,9 @@ void eliminar_segmento(t_proceso* proceso, int id_segmento);
 void compactar_memoria();
 void suspender_proceso(t_proceso* proceso);
 void dessuspender_proceso(t_proceso* proceso);
+bool ms_send_check(int socket_ms, const void* buf, size_t len);
+bool ms_recv_check(int socket_ms, void* buf, size_t len);
+void notificar_memoria_corrupta(uint32_t pid, int socket_ms);
 
 // ─── FUNCIONES DE OTROS MÓDULOS ────────────────────────────────────────────
 

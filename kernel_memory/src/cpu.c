@@ -108,22 +108,28 @@ void atender_cpu(int socket) {
             int socket_ms = obtener_socket_ms(dir_fisica, &offset_interno);
 
             if (socket_ms != -1) {
-                // 1. Reenviamos la orden al MS correspondiente (Asegurate que MEM_LEER_MS exista en utils.h)
-                t_op_code op = MSTICK_LEER; 
-                send(socket_ms, &op, sizeof(t_op_code), 0);
-                send(socket_ms, &offset_interno, sizeof(uint32_t), 0);
-                send(socket_ms, &tamaño_a_leer, sizeof(uint32_t), 0);
-
-                // 2. Esperamos que el MS nos mande los datos reales
+                // 1. Reenviamos la orden al MS correspondiente
+                t_op_code op = MSTICK_LEER;
                 void* datos_leidos = malloc(tamaño_a_leer);
-                recv(socket_ms, datos_leidos, tamaño_a_leer, MSG_WAITALL);
 
-                log_info(logger, "## PID: %d - Acción: LEER - Dirección Física: %d - Tamaño: %d", pid, dir_fisica, tamaño_a_leer);
+                bool ok = ms_send_check(socket_ms, &op, sizeof(t_op_code))
+                       && ms_send_check(socket_ms, &offset_interno, sizeof(uint32_t))
+                       && ms_send_check(socket_ms, &tamaño_a_leer, sizeof(uint32_t))
+                       && ms_recv_check(socket_ms, datos_leidos, tamaño_a_leer);
 
-                // 3. Redirigimos la data final hacia la CPU
-                t_op_code respuesta = RESP_OK; 
-                send(socket, &respuesta, sizeof(t_op_code), 0);
-                enviar_buffer(socket, datos_leidos, tamaño_a_leer);
+                if (ok) {
+                    log_info(logger, "## PID: %d - Acción: LEER - Dirección Física: %d - Tamaño: %d", pid, dir_fisica, tamaño_a_leer);
+
+                    // Redirigimos la data final hacia la CPU
+                    t_op_code respuesta = RESP_OK;
+                    send(socket, &respuesta, sizeof(t_op_code), 0);
+                    enviar_buffer(socket, datos_leidos, tamaño_a_leer);
+                } else {
+                    // El Memory Stick se cayó a mitad de la lectura: el proceso pierde sus datos.
+                    notificar_memoria_corrupta(pid, socket_ms);
+                    t_op_code error = RESP_ERROR;
+                    send(socket, &error, sizeof(t_op_code), 0);
+                }
                 free(datos_leidos);
             } else {
                 log_error(logger, "## PID: %d - Error: Dirección física %d fuera de los límites de los Memory Sticks", pid, dir_fisica);
@@ -155,22 +161,29 @@ void atender_cpu(int socket) {
             int socket_ms = obtener_socket_ms(dir_fisica, &offset_interno);
 
             if (socket_ms != -1) {
-                // 1. Reenviamos la orden y la data al MS (Asegurate que MEM_ESCRIBIR_MS exista en utils.h)
-                t_op_code op = MSTICK_ESCRIBIR; 
-                send(socket_ms, &op, sizeof(t_op_code), 0);
-                send(socket_ms, &offset_interno, sizeof(uint32_t), 0);
-                send(socket_ms, &tamaño_a_escribir, sizeof(uint32_t), 0);
-                send(socket_ms, datos_a_escribir, tamaño_a_escribir, 0);
-
-                // 2. Esperamos el OK del Memory Stick
+                // 1. Reenviamos la orden y la data al MS
+                t_op_code op = MSTICK_ESCRIBIR;
                 t_op_code respuesta_ms;
-                recv(socket_ms, &respuesta_ms, sizeof(t_op_code), MSG_WAITALL);
 
-                log_info(logger, "## PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Tamaño: %d", pid, dir_fisica, tamaño_a_escribir);
+                bool ok = ms_send_check(socket_ms, &op, sizeof(t_op_code))
+                       && ms_send_check(socket_ms, &offset_interno, sizeof(uint32_t))
+                       && ms_send_check(socket_ms, &tamaño_a_escribir, sizeof(uint32_t))
+                       && ms_send_check(socket_ms, datos_a_escribir, tamaño_a_escribir)
+                       && ms_recv_check(socket_ms, &respuesta_ms, sizeof(t_op_code))
+                       && respuesta_ms == RESP_OK;
 
-                // 3. Le avisamos a la CPU que la escritura fue un éxito
-                t_op_code respuesta = RESP_OK; 
-                send(socket, &respuesta, sizeof(t_op_code), 0);
+                if (ok) {
+                    log_info(logger, "## PID: %d - Acción: ESCRIBIR - Dirección Física: %d - Tamaño: %d", pid, dir_fisica, tamaño_a_escribir);
+
+                    // Le avisamos a la CPU que la escritura fue un éxito
+                    t_op_code respuesta = RESP_OK;
+                    send(socket, &respuesta, sizeof(t_op_code), 0);
+                } else {
+                    // El Memory Stick se cayó a mitad de la escritura: el proceso pierde sus datos.
+                    notificar_memoria_corrupta(pid, socket_ms);
+                    t_op_code error = RESP_ERROR;
+                    send(socket, &error, sizeof(t_op_code), 0);
+                }
             } else {
                 log_error(logger, "## PID: %d - Error: Dirección física %d fuera de los límites de los Memory Sticks", pid, dir_fisica);
                 t_op_code error = RESP_ERROR;
