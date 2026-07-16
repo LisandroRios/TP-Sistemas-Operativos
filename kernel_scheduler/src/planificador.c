@@ -182,11 +182,13 @@ void* dispatcher(void* arg) {
             t_args_timer* args = malloc(sizeof(t_args_timer));
             args->pid = pcb->pid;
             args->socketCpu = *socketCpu;  // el socket de esa CPU específica
-            
+
             pthread_t hiloTimer;
             pthread_create(&hiloTimer, NULL, timerQuantum, args);
             pthread_detach(hiloTimer);
         }
+
+        free(socketCpu);
     }
     return NULL;
 }
