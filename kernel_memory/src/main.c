@@ -6,6 +6,7 @@ t_list* lista_cpus;
 t_list* lista_memory_sticks;
 t_list* lista_procesos;
 t_list* lista_huecos_libres; // NUEVA
+t_list* lista_bloques_swap_libres;
 
 pthread_mutex_t mutex_cpus;
 pthread_mutex_t mutex_procesos;
@@ -31,7 +32,8 @@ int main(int argc, char* argv[]) {
     lista_cpus = list_create();
     lista_memory_sticks = list_create();
     lista_procesos = list_create();     
-    lista_huecos_libres = list_create();              
+    lista_huecos_libres = list_create();
+    lista_bloques_swap_libres = list_create();
     
     pthread_mutex_init(&mutex_cpus, NULL);
     pthread_mutex_init(&mutex_procesos, NULL);
@@ -168,8 +170,9 @@ void* handler_cliente(void* arg) {
             recv(socket, &swap_file_size,  sizeof(int), MSG_WAITALL);
 
             socket_swap = socket;
+            inicializar_swap_libre();
 
-            log_info(logger, "## SWAP Conectado - Block Size: %d - File Size: %d", 
+            log_info(logger, "## SWAP Conectado - Block Size: %d - File Size: %d",
                     swap_block_size, swap_file_size);
 
             // Confirmar al SWAP

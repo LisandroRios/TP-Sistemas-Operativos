@@ -12,6 +12,7 @@ extern t_list* lista_cpus;
 extern t_list* lista_memory_sticks;
 extern t_list* lista_procesos;
 extern t_list* lista_huecos_libres; // Administra el espacio libre
+extern t_list* lista_bloques_swap_libres; // Administra los bloques libres del archivo de SWAP
 
 extern pthread_mutex_t mutex_cpus;
 extern pthread_mutex_t mutex_procesos;
@@ -40,11 +41,23 @@ typedef struct {
 
 // NUEVO: Le enseñamos a Kernel Memory qué es un segmento
 // Esta en el cpu.h pero lo vuelvo a poner aca
+// enSwap distingue qué significa "base": si es false, es una dirección física
+// de RAM; si es true, es un número de bloque de SWAP (rangos numéricos
+// distintos que pueden coincidir en valor, así que hay que consultar siempre
+// este flag antes de interpretar base).
 typedef struct {
     int id;
     uint32_t base;
     uint32_t tamaño;
+    bool enSwap;
 } t_segmento;
+
+// Rango de bloques libres en el archivo de SWAP (mismo rol que t_hueco pero
+// indexado en bloques en vez de bytes).
+typedef struct {
+    int bloqueInicio;
+    int cantidad;
+} t_bloqueSwapLibre;
 
 // Proceso (ahora con la tabla de segmentos)
 typedef struct {
@@ -81,6 +94,7 @@ void eliminar_segmento(t_proceso* proceso, int id_segmento);
 void compactar_memoria();
 void suspender_proceso(t_proceso* proceso);
 void dessuspender_proceso(t_proceso* proceso);
+void inicializar_swap_libre();
 bool ms_send_check(int socket_ms, const void* buf, size_t len);
 bool ms_recv_check(int socket_ms, void* buf, size_t len);
 void notificar_memoria_corrupta(uint32_t pid, int socket_ms);
