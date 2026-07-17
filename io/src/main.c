@@ -46,7 +46,7 @@ int main(int argc, char* argv[]) {
     if(strcmp(argv[2], "SLEEP") == 0)       tipoIO = SCHED_IO_SLEEP;
     else if(strcmp(argv[2], "STDIN") == 0)  tipoIO = SCHED_IO_STDIN;
     else if(strcmp(argv[2], "STDOUT") == 0) tipoIO = SCHED_IO_STDOUT;
-    send(socketScheduler, &tipoIO, sizeof(t_op_code), 0);
+    send(socketScheduler, &tipoIO, sizeof(t_op_code), MSG_NOSIGNAL);
 
 
     // 5. Quedarse esperando órdenes del Scheduler
@@ -87,7 +87,7 @@ int main(int argc, char* argv[]) {
         // Avisarle al Scheduler que terminamos la IO
         // El Scheduler usa esto para mover el proceso de BLOCK a READY
         enviar_operacion(socketScheduler, IO_FIN_OPERACION);
-        send(socketScheduler, &pid, sizeof(u_int32_t), 0);
+        send(socketScheduler, &pid, sizeof(u_int32_t), MSG_NOSIGNAL);
 
         // El buffer de STDIN se manda DESPUES de IO_FIN_OPERACION+pid: el Scheduler
         // (manejarFinIO) lee primero el opcode y el pid, y recien despues el buffer.
@@ -143,7 +143,15 @@ void ejecutar_stdin(int socketScheduler, u_int32_t pid, void** buffer_out, u_int
     // getline reserva memoria sola y lee hasta que el usuario aprieta Enter
     char* linea = NULL;
     size_t len = 0;
-    getline(&linea, &len, stdin);
+    if(getline(&linea, &len, stdin) == -1) {
+        // EOF o error en stdin: devolvemos el buffer vacio (ya esta en \0)
+        // en vez de crashear con strlen(NULL).
+        log_error(logger, "PID: %d - No se pudo leer de STDIN (EOF o error)", pid);
+        free(linea);
+        *buffer_out = buffer;
+        *cantidad_out = cantidad;
+        return;
+    }
 
     // Calcular cuántos caracteres escribió el usuario
     int leido = strlen(linea);
