@@ -7,6 +7,7 @@
 #include<unistd.h>
 #include<sys/socket.h>
 #include<netdb.h>
+#include<netinet/tcp.h>
 #include<string.h>
 #include<commons/log.h>
 #include <pthread.h>

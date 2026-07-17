@@ -51,6 +51,12 @@ int crear_conexion(char *ip, char* puerto){
         return -1;
     }
 
+    // sin esto, Nagle + delayed ACK agregan hasta ~40ms de latencia por cada
+    // mensaje de varios send() seguidos (largo+contenido, pid+direccion+buffer, etc.)
+    // no se nota en loopback pero si en red real entre maquinas distintas
+    int flag = 1;
+    setsockopt(socket_cliente, IPPROTO_TCP, TCP_NODELAY, &flag, sizeof(flag));
+
     // connect falla si no hay nadie escuchando, pero no explota
     int conexion = connect(socket_cliente, server_info->ai_addr, server_info->ai_addrlen);
     if (conexion < 0) {
@@ -119,13 +125,17 @@ int esperar_cliente(int socket_servidor){
         log_error(logger, "Error en accept");
         return -1;
     }
-   // log_info(logger, "Se conecto un cliente!");
+
+    // TCP_NODELAY no se hereda del socket servidor: hay que setearlo por cada conexion aceptada
+    int flag = 1;
+    setsockopt(socket_cliente, IPPROTO_TCP, TCP_NODELAY, &flag, sizeof(flag));
+
     return socket_cliente;
 }
 
 int recibir_operacion(int socket_cliente){
 	int cod_op;
-	if(recv(socket_cliente, &cod_op, sizeof(int), MSG_WAITALL) > 0)//de que conexion recibir, donde guardarlo, los bytes que espero recibir, esperar hasta tener esa cantidad de bytes
+	if(recv(socket_cliente, &cod_op, sizeof(int), MSG_WAITALL) > 0)
 		return cod_op;
 	else
 	{
