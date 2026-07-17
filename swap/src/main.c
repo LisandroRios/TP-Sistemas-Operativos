@@ -28,9 +28,9 @@ int main(int argc, char* argv[]) {
     // Handshake manual (no usamos realizarHandshake): Kernel Memory espera
     // recibir block_size y file_size ANTES de contestar HANDSHAKE_OK.
     t_op_code handshake = HANDSHAKE_SWAP;
-    send(socketMemory, &handshake,    sizeof(t_op_code), 0);
-    send(socketMemory, &blockSize,    sizeof(int), 0);
-    send(socketMemory, &swapFileSize, sizeof(int), 0);
+    send(socketMemory, &handshake,    sizeof(t_op_code), MSG_NOSIGNAL);
+    send(socketMemory, &blockSize,    sizeof(int), MSG_NOSIGNAL);
+    send(socketMemory, &swapFileSize, sizeof(int), MSG_NOSIGNAL);
 
     t_op_code respuesta;
     recv(socketMemory, &respuesta, sizeof(t_op_code), MSG_WAITALL);
@@ -40,7 +40,7 @@ int main(int argc, char* argv[]) {
     }
     log_info(logger, "## Conectado a Kernel Memory");
 
-    atenderPedidos(socketMemory, fdSwap, blockSize);
+    atenderPedidos(socketMemory, fdSwap, blockSize, swapFileSize);
 
     close(fdSwap);
     config_destroy(config);

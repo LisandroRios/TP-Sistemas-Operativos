@@ -4,6 +4,6 @@
 #include <utils/utils.h>
 
 int abrirArchivoSwap(char* path, int tamanioArchivo);
-void atenderPedidos(int socketKernelMemory, int fdSwap, int blockSize);
+void atenderPedidos(int socketKernelMemory, int fdSwap, int blockSize, int fileSize);
 
 #endif
