@@ -94,8 +94,8 @@ $(sort $(dir $(OUT) $(OBJS))):
 	mkdir -pv $@
 
 
-TAMANIO ?= 1024
-CONFIG  ?= config/memoryStick.config
+TAMANIO ?= 256
+CONFIG  ?= src/memoryStick_base_256.config
 
 .PHONY: run
 run: debug

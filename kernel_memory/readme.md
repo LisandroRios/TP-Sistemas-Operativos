@@ -3,4 +3,4 @@ luego ejecutamos el ejecutable
 
 CODIGO PARA EJECUTAR:
 
-./bin/kernel_memory src/kernel_memory.config
+./bin/kernel_memory src/kernel_memory_base.config
