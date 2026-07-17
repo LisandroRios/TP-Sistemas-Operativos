@@ -229,7 +229,7 @@ bool ejecutar_mov_in(char* registro, t_contexto* contexto) {
 
     uint32_t offset_local = 0;
     int fd_ms = obtener_fd_memory_stick(df, &offset_local);
-    if (fd_ms < 0) {
+    if (fd_ms == -1) {
         log_error(logger_cpu, "PID: %d - MOV_IN: no hay Memory Sticks conectados", contexto->pid);
         return false; // no es un SEG_FAULT, es un error de infraestructura
     }
@@ -266,7 +266,7 @@ bool ejecutar_mov_out(char* registro, t_contexto* contexto) {
 
     uint32_t offset_local = 0;
     int fd_ms = obtener_fd_memory_stick(df, &offset_local);
-    if (fd_ms < 0) {
+    if (fd_ms == -1) {
         log_error(logger_cpu, "PID: %d - MOV_OUT: no hay Memory Sticks conectados", contexto->pid);
         return false;
     }
@@ -308,7 +308,7 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
 
     uint32_t offset_origen = 0;
     int fd_ms = obtener_fd_memory_stick(df_origen, &offset_origen);
-    if (fd_ms < 0) {
+    if (fd_ms == -1) {
         log_error(logger_cpu, "PID: %d - COPY_MEM: no hay Memory Sticks conectados", contexto->pid);
         return false;
     }
@@ -325,7 +325,7 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
     // Escribir en destino
     uint32_t offset_destino = 0;
     int fd_ms_dest = obtener_fd_memory_stick(df_destino, &offset_destino);
-    if (fd_ms_dest < 0) {
+    if (fd_ms_dest == -1) {
         log_error(logger_cpu, "PID: %d - COPY_MEM: no hay Memory Sticks para destino", contexto->pid);
         free(buffer);
         return false;

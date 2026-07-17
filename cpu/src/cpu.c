@@ -88,21 +88,25 @@ t_op_code recibir_opcode_km() {
             recv(fd_memoria, &tamanio,     sizeof(uint32_t), MSG_WAITALL);
             int fd_ms = crear_conexion(ip, puerto);
 
+            t_ms_conectado* ms = malloc(sizeof(t_ms_conectado));
+            ms->base = base_fisica;
+            ms->tamaño = tamanio;
+
             if (fd_ms >= 0) {
                 enviar_operacion(fd_ms, HANDSHAKE_CPU);
                 log_info(logger_cpu, "## Conectado a Memory Stick en %s:%s", ip, puerto);
-
-                t_ms_conectado* ms = malloc(sizeof(t_ms_conectado));
                 ms->fd = fd_ms;
-                ms->base = base_fisica;
-                ms->tamaño = tamanio;
-
-                pthread_mutex_lock(&mutex_memory_sticks);
-                list_add(lista_memory_sticks, ms);
-                pthread_mutex_unlock(&mutex_memory_sticks);
             } else {
-                log_error(logger_cpu, "No se pudo conectar al Memory Stick en %s:%s", ip, puerto);
+                log_error(logger_cpu, "No se pudo conectar al Memory Stick en %s:%s - direcciones [%u,%u) quedan marcadas como memoria corrupta", ip, puerto, base_fisica, base_fisica + tamanio);
+                // Se registra igual (con un fd invalido y unico) para que un acceso a este
+                // rango lo detecte como memoria corrupta en vez de ignorarlo silenciosamente.
+                static int siguienteFdMuerto = -2;
+                ms->fd = siguienteFdMuerto--;
             }
+
+            pthread_mutex_lock(&mutex_memory_sticks);
+            list_add(lista_memory_sticks, ms);
+            pthread_mutex_unlock(&mutex_memory_sticks);
             free(ip);
             free(puerto);
             // No retorna: sigue el loop para leer el siguiente t_op_code
