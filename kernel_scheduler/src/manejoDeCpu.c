@@ -11,14 +11,16 @@
 #include "semaforos.h"
 #include "manejoDeKM.h"
 
-void* manejarConexionCpu(int socketCliente) { 
+static t_pcb* quitarCpuEjecutando(int socketCliente);
+
+void* manejarConexionCpu(int socketCliente) {
     // Recibe un file descriptor de la CPU que se conectó
     static uint32_t cpuId = 0;
     pthread_mutex_lock(&mutexCpuId);
     uint32_t miId = cpuId++;
     pthread_mutex_unlock(&mutexCpuId);
 
-    send(socketCliente, &miId, sizeof(uint32_t), 0);
+    send(socketCliente, &miId, sizeof(uint32_t), MSG_NOSIGNAL);
     log_info(logger, "## CPU %i Conectada", miId);
 
     encolarCpu(socketCliente);
@@ -62,6 +64,13 @@ void* manejarConexionCpu(int socketCliente) {
     }
 
     log_warning(logger, "## CPU desconectada");
+
+    t_pcb* pcbAfectado = quitarCpuEjecutando(socketCliente);
+    if(pcbAfectado != NULL) {
+        log_error(logger, "## (%d) CPU desconectada durante la ejecucion - proceso finalizado", pcbAfectado->pid);
+        finalizarProceso(pcbAfectado, "CPU_DESCONECTADA");
+    }
+
     return NULL;
 }
 
@@ -89,13 +98,15 @@ void encolarCpu(int socketCliente) {
 // cpusPendientesDesalojo que usa la compactacion: el contador arranca mas
 // alto de lo real y nunca llega a 0, y el RESP_OK que Kernel Memory espera
 // para poder compactar no se manda nunca.
-static void quitarCpuEjecutando(int socketCliente) {
+static t_pcb* quitarCpuEjecutando(int socketCliente) {
     bool removido = false;
+    t_pcb* pcb = NULL;
 
     pthread_mutex_lock(&mutexCpusEjecutando);
     for(int i = 0; i < list_size(cpusEjecutando); i++) {
         t_cpu_ejecutando* cpuExec = list_get(cpusEjecutando, i);
         if(cpuExec->socket == socketCliente) {
+            pcb = cpuExec->pcb;
             list_remove(cpusEjecutando, i);
             free(cpuExec);
             removido = true;
@@ -104,7 +115,7 @@ static void quitarCpuEjecutando(int socketCliente) {
     }
     pthread_mutex_unlock(&mutexCpusEjecutando);
 
-    if(!removido) return; // no habia nada que sacar (ya se habia sacado antes)
+    if(!removido) return NULL; // no habia nada que sacar (ya se habia sacado antes)
 
     // Cualquier transicion que saque una CPU de cpusEjecutando -no solo el
     // desalojo completo de manejarDesalojo, tambien un bloqueo por IO/mutex/
@@ -122,6 +133,8 @@ static void quitarCpuEjecutando(int socketCliente) {
         }
     }
     pthread_mutex_unlock(&mutexCompactacion);
+
+    return pcb;
 }
 
 void manejarDesalojo(int socketCliente) {
@@ -380,7 +393,7 @@ bool manejarSyscallMutex(int socketCliente) {
             // igual para no dejarla colgada esperando una confirmación que nunca llegaría.
             uint8_t bloqueoU8 = 0;
             enviar_operacion(socketCliente, SCHED_RESP_MUTEX_LOCK);
-            send(socketCliente, &bloqueoU8, sizeof(uint8_t), 0);
+            send(socketCliente, &bloqueoU8, sizeof(uint8_t), MSG_NOSIGNAL);
         }
         free(nombreMutex);
         quitarCpuEjecutando(socketCliente); // se libera igual, ver return true de abajo
@@ -402,7 +415,7 @@ bool manejarSyscallMutex(int socketCliente) {
             }
             uint8_t bloqueoU8 = bloqueo ? 1 : 0;
             enviar_operacion(socketCliente, SCHED_RESP_MUTEX_LOCK);
-            send(socketCliente, &bloqueoU8, sizeof(uint8_t), 0);
+            send(socketCliente, &bloqueoU8, sizeof(uint8_t), MSG_NOSIGNAL);
             break;
         }
         case MUTEX_UNLOCK:
@@ -440,7 +453,7 @@ void manejarSyscallMem(int socketCliente, t_op_code tipo) {
     recv(socketKernelMemory, &respuesta, sizeof(t_op_code), MSG_WAITALL);
     pthread_mutex_unlock(&mutexSocketKM);
 
-    send(socketCliente, &respuesta, sizeof(t_op_code), 0);
+    send(socketCliente, &respuesta, sizeof(t_op_code), MSG_NOSIGNAL);
 }
 
 // La CPU nos avisa que el proceso quedó bloqueado esperando que Kernel Memory

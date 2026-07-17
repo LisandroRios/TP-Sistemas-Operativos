@@ -168,7 +168,7 @@ void enviar_buffer(int socket, void* buffer, int tamanio) {
 
 
 void enviar_operacion(int socket, t_op_code codigo) {
-    send(socket, &codigo, sizeof(t_op_code), 0);
+    send(socket, &codigo, sizeof(t_op_code), MSG_NOSIGNAL);
 }
 
 

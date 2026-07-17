@@ -92,8 +92,8 @@ void encolarEnReady(t_pcb* pcb) {
 
                 uint32_t motivo = MOTIVO_PRIORIDAD;
                 enviar_operacion(cpuExec->socket, SCHED_INTERRUPCION_CPU);
-                send(cpuExec->socket, &cpuExec->pcb->pid, sizeof(uint32_t), 0);
-                send(cpuExec->socket, &motivo, sizeof(uint32_t), 0);
+                send(cpuExec->socket, &cpuExec->pcb->pid, sizeof(uint32_t), MSG_NOSIGNAL);
+                send(cpuExec->socket, &motivo, sizeof(uint32_t), MSG_NOSIGNAL);
                 break;
             }
         }
@@ -163,13 +163,18 @@ void* dispatcher(void* arg) {
         
         pthread_mutex_unlock(&mutexDispatcher);
 
+        // Mandar PID a la CPU
+        enviar_operacion(*socketCpu, SCHED_DESPACHAR_PROCESO);
+        if (send(*socketCpu, &pcb->pid, sizeof(uint32_t), MSG_NOSIGNAL) != sizeof(uint32_t)) {
+            log_error(logger, "## (%d) No se pudo despachar: la CPU se desconecto antes del envio", pcb->pid);
+            free(socketCpu);
+            encolarAlPrincipioDeReady(pcb);
+            continue;
+        }
+
         // Cambiar estado a EXEC
         pcb->estado = EXEC;
         log_info(logger, "## (%i) Pasa del estado READY al estado EXEC", pcb->pid);
-        
-        // Mandar PID a la CPU
-        enviar_operacion(*socketCpu, SCHED_DESPACHAR_PROCESO);
-        send(*socketCpu, &pcb->pid, sizeof(uint32_t), 0);
 
         t_cpu_ejecutando* cpuExec = malloc(sizeof(t_cpu_ejecutando));
         cpuExec->socket = *socketCpu;
@@ -215,8 +220,8 @@ void* timerQuantum(void* arg) {
     if(sigueEjecutando) {
         uint32_t motivo = MOTIVO_FIN_QUANTUM;
         enviar_operacion(socketCpu, SCHED_INTERRUPCION_CPU);
-        send(socketCpu, &pid, sizeof(uint32_t), 0);
-        send(socketCpu, &motivo, sizeof(uint32_t), 0);
+        send(socketCpu, &pid, sizeof(uint32_t), MSG_NOSIGNAL);
+        send(socketCpu, &motivo, sizeof(uint32_t), MSG_NOSIGNAL);
     }
 
     pthread_mutex_unlock(&mutexCpusEjecutando);
