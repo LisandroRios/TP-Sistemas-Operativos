@@ -45,17 +45,17 @@ void atender_cpu(int socket) {
             t_proceso* proceso = buscar_proceso(pid);
             if(proceso == NULL) {
                 t_op_code error = RESP_ERROR;
-                send(socket, &error, sizeof(t_op_code), 0);
+                send(socket, &error, sizeof(t_op_code), MSG_NOSIGNAL);
                 break;
             }
             log_info(logger, "## PID: %d - Contexto solicitado por CPU", pid);
 
             t_op_code respuesta = MEM_RESPUESTA_CONTEXTO; 
-            send(socket, &respuesta, sizeof(t_op_code), 0);
+            send(socket, &respuesta, sizeof(t_op_code), MSG_NOSIGNAL);
             enviar_buffer(socket, &(proceso->registros), sizeof(t_registros)); 
              pthread_mutex_lock(&mutex_procesos);
             int cant_segmentos = list_size(proceso->tabla_segmentos);
-            send(socket, &cant_segmentos, sizeof(int), 0);
+            send(socket, &cant_segmentos, sizeof(int), MSG_NOSIGNAL);
             for(int i = 0; i < cant_segmentos; i++) {
                 t_segmento* seg = list_get(proceso->tabla_segmentos, i);
                 enviar_buffer(socket, seg, sizeof(t_segmento));
@@ -76,7 +76,7 @@ void atender_cpu(int socket) {
             t_proceso* proceso = buscar_proceso(pid);
             if(proceso == NULL || pc >= proceso->total_instrucciones) {
                 t_op_code error = RESP_ERROR;
-                send(socket, &error, sizeof(t_op_code), 0);
+                send(socket, &error, sizeof(t_op_code), MSG_NOSIGNAL);
                 break;
             }
 
@@ -84,7 +84,7 @@ void atender_cpu(int socket) {
             log_info(logger, "## PID: %d - Obtener instrucción: %d - Instrucción: %s", pid, pc, instruccion);
 
             t_op_code respuesta = MEM_RESPUESTA_INSTRUCCION; 
-            send(socket, &respuesta, sizeof(t_op_code), 0);
+            send(socket, &respuesta, sizeof(t_op_code), MSG_NOSIGNAL);
             enviar_string(socket, instruccion); 
             break;
         }
@@ -122,19 +122,19 @@ void atender_cpu(int socket) {
 
                     // Redirigimos la data final hacia la CPU
                     t_op_code respuesta = RESP_OK;
-                    send(socket, &respuesta, sizeof(t_op_code), 0);
+                    send(socket, &respuesta, sizeof(t_op_code), MSG_NOSIGNAL);
                     enviar_buffer(socket, datos_leidos, tamaño_a_leer);
                 } else {
                     // El Memory Stick se cayó a mitad de la lectura: el proceso pierde sus datos.
                     notificar_memoria_corrupta(pid, socket_ms);
                     t_op_code error = RESP_ERROR;
-                    send(socket, &error, sizeof(t_op_code), 0);
+                    send(socket, &error, sizeof(t_op_code), MSG_NOSIGNAL);
                 }
                 free(datos_leidos);
             } else {
                 log_error(logger, "## PID: %d - Error: Dirección física %d fuera de los límites de los Memory Sticks", pid, dir_fisica);
                 t_op_code error = RESP_ERROR;
-                send(socket, &error, sizeof(t_op_code), 0);
+                send(socket, &error, sizeof(t_op_code), MSG_NOSIGNAL);
             }
             break;
         }
@@ -177,17 +177,17 @@ void atender_cpu(int socket) {
 
                     // Le avisamos a la CPU que la escritura fue un éxito
                     t_op_code respuesta = RESP_OK;
-                    send(socket, &respuesta, sizeof(t_op_code), 0);
+                    send(socket, &respuesta, sizeof(t_op_code), MSG_NOSIGNAL);
                 } else {
                     // El Memory Stick se cayó a mitad de la escritura: el proceso pierde sus datos.
                     notificar_memoria_corrupta(pid, socket_ms);
                     t_op_code error = RESP_ERROR;
-                    send(socket, &error, sizeof(t_op_code), 0);
+                    send(socket, &error, sizeof(t_op_code), MSG_NOSIGNAL);
                 }
             } else {
                 log_error(logger, "## PID: %d - Error: Dirección física %d fuera de los límites de los Memory Sticks", pid, dir_fisica);
                 t_op_code error = RESP_ERROR;
-                send(socket, &error, sizeof(t_op_code), 0);
+                send(socket, &error, sizeof(t_op_code), MSG_NOSIGNAL);
             }
             
             free(datos_a_escribir);
@@ -213,7 +213,7 @@ void atender_cpu(int socket) {
             free(buffer);
 
             t_op_code respuesta = RESP_OK;
-            send(socket, &respuesta, sizeof(t_op_code), 0);
+            send(socket, &respuesta, sizeof(t_op_code), MSG_NOSIGNAL);
             break;
         }
 

@@ -136,8 +136,8 @@ int recibir_operacion(int socket_cliente){
 
 void enviar_string(int socket, char* string) {
     int largo = strlen(string) + 1;
-    send(socket, &largo, sizeof(int), 0);
-    send(socket, string, largo, 0);
+    send(socket, &largo, sizeof(int), MSG_NOSIGNAL);
+    send(socket, string, largo, MSG_NOSIGNAL);
 }
 
 char* recibir_string(int socket) {
@@ -161,8 +161,8 @@ void* recibir_buffer(int* size, int socket_cliente){
 
 
 void enviar_buffer(int socket, void* buffer, int tamanio) {
-    send(socket, &tamanio, sizeof(int), 0);
-    send(socket, buffer, tamanio, 0);
+    send(socket, &tamanio, sizeof(int), MSG_NOSIGNAL);
+    send(socket, buffer, tamanio, MSG_NOSIGNAL);
 }
 
 
