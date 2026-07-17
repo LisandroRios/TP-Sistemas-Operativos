@@ -28,6 +28,7 @@ void* manejarConexionIO(int socketCliente) {
     moduloIO->tipo    = tipoIO;
     moduloIO->cola    = queue_create();
     moduloIO->ocupado = false;
+    moduloIO->pcbEnCurso = NULL;
 
     pthread_mutex_lock(&mutexModulosIO); // Lo agregamos que sino falla todo 
     list_add(listaIO, moduloIO);
@@ -38,6 +39,39 @@ void* manejarConexionIO(int socketCliente) {
     while(recv(socketCliente, &codigoFinIo, sizeof(t_op_code), MSG_WAITALL)) {
         manejarFinIO(socketCliente);
     }
+
+    log_warning(logger, "## Modulo IO desconectado (tipo %d)", moduloIO->tipo);
+
+    pthread_mutex_lock(&mutexModulosIO);
+    for(int i = 0; i < list_size(listaIO); i++) {
+        if(list_get(listaIO, i) == moduloIO) {
+            list_remove(listaIO, i);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutexModulosIO);
+
+    // El modulo era irrecuperable: nadie va a volver a atender ni al proceso
+    // que estaba en curso ni a los que esperaban en su cola. Mismo criterio
+    // que la desconexion de una CPU o un Memory Stick: finalizar limpio en
+    // vez de dejarlos bloqueados para siempre.
+    if(moduloIO->pcbEnCurso != NULL) {
+        t_pcb* pcb = moduloIO->pcbEnCurso;
+        free(pcb->blockedBy);
+        pcb->blockedBy = NULL;
+        finalizarProceso(pcb, "IO_DESCONECTADO");
+    }
+
+    while(!queue_is_empty(moduloIO->cola)) {
+        t_pedido_io* pedido = queue_pop(moduloIO->cola);
+        free(pedido->pcb->blockedBy);
+        pedido->pcb->blockedBy = NULL;
+        finalizarProceso(pedido->pcb, "IO_DESCONECTADO");
+        free(pedido);
+    }
+
+    queue_destroy(moduloIO->cola);
+    free(moduloIO);
 
     return 0;
 }
@@ -107,17 +141,18 @@ void manejarFinIO(int socketIO) {
     if(!queue_is_empty(modulo->cola)) {
         t_pedido_io* siguiente  = queue_pop(modulo->cola);
         t_pcb* pcbSiguiente     = siguiente->pcb;
+        modulo->pcbEnCurso      = pcbSiguiente;
 
         switch(modulo->tipo) {
             case SCHED_IO_SLEEP:
                 enviar_operacion(modulo->socket, SCHED_IO_SLEEP);
-                send(modulo->socket, &pcbSiguiente->pid, sizeof(uint32_t), 0);
-                send(modulo->socket, &siguiente->tiempo, sizeof(uint32_t), 0);
+                send(modulo->socket, &pcbSiguiente->pid, sizeof(uint32_t), MSG_NOSIGNAL);
+                send(modulo->socket, &siguiente->tiempo, sizeof(uint32_t), MSG_NOSIGNAL);
                 break;
             case SCHED_IO_STDIN:
                 enviar_operacion(modulo->socket, SCHED_IO_STDIN);
-                send(modulo->socket, &pcbSiguiente->pid, sizeof(uint32_t), 0);
-                send(modulo->socket, &siguiente->tamanio, sizeof(uint32_t), 0);
+                send(modulo->socket, &pcbSiguiente->pid, sizeof(uint32_t), MSG_NOSIGNAL);
+                send(modulo->socket, &siguiente->tamanio, sizeof(uint32_t), MSG_NOSIGNAL);
                 break;
             case SCHED_IO_STDOUT: {
                 // Repite logica con la syscallIO, podria abstraerse la comunicacion a una funcion
@@ -132,7 +167,7 @@ void manejarFinIO(int socketIO) {
                 void* datos = recibir_buffer(&size, socketKernelMemory);
                 pthread_mutex_unlock(&mutexSocketKM);
                 enviar_operacion(modulo->socket, SCHED_IO_STDOUT);
-                send(modulo->socket, &pcbSiguiente->pid, sizeof(uint32_t), 0);
+                send(modulo->socket, &pcbSiguiente->pid, sizeof(uint32_t), MSG_NOSIGNAL);
                 enviar_buffer(modulo->socket, datos, size);
                 free(datos);
                 break;
@@ -145,6 +180,7 @@ void manejarFinIO(int socketIO) {
     }
     else {
         modulo->ocupado = false;
+        modulo->pcbEnCurso = NULL;
     }
 }
 

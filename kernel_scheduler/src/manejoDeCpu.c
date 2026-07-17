@@ -218,14 +218,63 @@ void manejarInitProc(int socketCliente) {
     free(scriptPath);
 }
 
+// Antes de liberar un pcb hay que asegurarse de que ninguna otra estructura
+// lo siga referenciando como "alguien esperando algo": la cola de espera de
+// un mutex, la cola de un modulo IO ocupado, o la lista de MEM_ALLOC
+// pendientes por fragmentacion. Si quedara una referencia colgante, el
+// proximo unlock/fin de IO/reintento de memoria leeria memoria ya liberada.
+// Necesario porque MOTIVO_MEMORIA_CORRUPTA puede llegar con el pcb en
+// cualquier estado (ver manejarMemoriaCorrupta en manejoDeKM.c), no solo EXEC.
+static void limpiarPcbDeEstructuras(t_pcb* pcb) {
+    for(int i = 0; i < list_size(scheduler->listaMutex); i++) {
+        t_mutex* mutex = list_get(scheduler->listaMutex, i);
+        for(int j = 0; j < list_size(mutex->colaEspera); j++) {
+            if(list_get(mutex->colaEspera, j) == pcb) {
+                list_remove(mutex->colaEspera, j);
+                break;
+            }
+        }
+    }
+
+    pthread_mutex_lock(&mutexModulosIO);
+    for(int i = 0; i < list_size(listaIO); i++) {
+        t_modulo_io* modulo = list_get(listaIO, i);
+        int cantidad = queue_size(modulo->cola);
+        for(int j = 0; j < cantidad; j++) {
+            t_pedido_io* pedido = queue_pop(modulo->cola);
+            if(pedido->pcb == pcb) {
+                free(pedido);
+            } else {
+                queue_push(modulo->cola, pedido);
+            }
+        }
+    }
+    pthread_mutex_unlock(&mutexModulosIO);
+
+    pthread_mutex_lock(&mutexMemPendientes);
+    for(int i = 0; i < list_size(listaMemPendientes); i++) {
+        t_pedido_mem_pendiente* pedido = list_get(listaMemPendientes, i);
+        if(pedido->pcb == pcb) {
+            list_remove(listaMemPendientes, i);
+            free(pedido);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutexMemPendientes);
+}
+
 void finalizarProceso(t_pcb* pcb, char* motivoTexto) {
     pcb->estado = EXIT;
     log_info(logger, "## (%d) Pasa del estado EXEC al estado EXIT", pcb->pid);
     log_info(logger, "## (%d) finalizó su ejecución con motivo de %s", pcb->pid, motivoTexto);
 
-    if(pcb->mutexHolding != NULL) {
-        unlockMutex(pcb, pcb->mutexHolding);
+    limpiarPcbDeEstructuras(pcb);
+
+    while(!list_is_empty(pcb->mutexHolding)) {
+        char* nombreMutex = list_get(pcb->mutexHolding, 0);
+        unlockMutex(pcb, nombreMutex);
     }
+    list_destroy(pcb->mutexHolding);
 
     pthread_mutex_lock(&mutexSocketKM);
     enviar_operacion(socketKernelMemory, SCHED_FINALIZAR_PROCESO);
@@ -241,7 +290,6 @@ void finalizarProceso(t_pcb* pcb, char* motivoTexto) {
 
     free(pcb->scriptPath);
     if(pcb->blockedBy != NULL) free(pcb->blockedBy);
-    if(pcb->mutexHolding != NULL) free(pcb->mutexHolding);
     free(pcb);
 }
 
@@ -286,10 +334,11 @@ void manejarSyscallIO(int socketCliente) {
                 queue_push(modulo->cola, pedido);
             } else {
                 modulo->ocupado = true;
+                modulo->pcbEnCurso = pcb;
                 t_op_code codigoOp = SCHED_IO_SLEEP;
-                send(modulo->socket, &codigoOp,     sizeof(t_op_code),  0);
-                send(modulo->socket, &pid,          sizeof(uint32_t),   0);
-                send(modulo->socket, &tiempoSleep,  sizeof(uint32_t),   0);
+                send(modulo->socket, &codigoOp,     sizeof(t_op_code), MSG_NOSIGNAL);
+                send(modulo->socket, &pid,          sizeof(uint32_t), MSG_NOSIGNAL);
+                send(modulo->socket, &tiempoSleep,  sizeof(uint32_t), MSG_NOSIGNAL);
             }
             break;
         }
@@ -319,10 +368,11 @@ void manejarSyscallIO(int socketCliente) {
                 queue_push(moduloSTDIN->cola, pedido);
             } else {
                 moduloSTDIN->ocupado = true;
+                moduloSTDIN->pcbEnCurso = pcb;
                 t_op_code codigoOp = SCHED_IO_STDIN;
-                send(moduloSTDIN->socket, &codigoOp,      sizeof(t_op_code), 0);
-                send(moduloSTDIN->socket, &pid,           sizeof(uint32_t),  0);
-                send(moduloSTDIN->socket, &tamanio,       sizeof(uint32_t),  0);
+                send(moduloSTDIN->socket, &codigoOp,      sizeof(t_op_code), MSG_NOSIGNAL);
+                send(moduloSTDIN->socket, &pid,           sizeof(uint32_t), MSG_NOSIGNAL);
+                send(moduloSTDIN->socket, &tamanio,       sizeof(uint32_t), MSG_NOSIGNAL);
             }
             break;
         }
@@ -366,9 +416,10 @@ void manejarSyscallIO(int socketCliente) {
             }
             else {
                 moduloSTDOUT->ocupado = true;
+                moduloSTDOUT->pcbEnCurso = pcb;
                 t_op_code codigoOp = SCHED_IO_STDOUT;
-                send(moduloSTDOUT->socket, &codigoOp,    sizeof(t_op_code),   0);
-                send(moduloSTDOUT->socket, &pid,         sizeof(uint32_t),    0);
+                send(moduloSTDOUT->socket, &codigoOp,    sizeof(t_op_code), MSG_NOSIGNAL);
+                send(moduloSTDOUT->socket, &pid,         sizeof(uint32_t), MSG_NOSIGNAL);
                 enviar_buffer(moduloSTDOUT->socket, datos, size);
             }
             free(datos);

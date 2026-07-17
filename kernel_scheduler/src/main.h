@@ -50,7 +50,7 @@ typedef struct {
     int prioridad;
     int prioridadTemporal;  // -1 si no tiene herencia activa
     char* blockedBy; // porque esta bloqueado "SLEEP", "STDIN", "STDOUT", nombre del mutex "MUTEX_1", NULL si no está bloqueado
-    char* mutexHolding; // mutex que tiene tomado, NULL si no tiene ninguno
+    t_list* mutexHolding; // nombres (char*) de los mutex que tiene tomados
     uint32_t dirLogica; //direccion para kernelMemory
     time_t tiempoSuspension; // momento en que entro a SUSPBLOCK, para ordenar la des-suspension
     int generacionBloqueo; // se incrementa cada vez que entra a BLOCK, para que
@@ -87,6 +87,7 @@ typedef struct {
     t_op_code tipo;      // "SLEEP", "STDIN", "STDOUT"
     t_queue* cola;   // procesos esperando este módulo
     bool ocupado;
+    t_pcb* pcbEnCurso; // proceso que el módulo está atendiendo ahora mismo, NULL si ninguno (ver manejarConexionIO)
 } t_modulo_io;
 
 typedef struct {

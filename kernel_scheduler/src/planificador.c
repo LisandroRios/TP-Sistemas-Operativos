@@ -46,7 +46,7 @@ t_pcb* crearPcb(int pid, char* scriptPath, int priority) {
     pcb->prioridad         = priority;
     pcb->prioridadTemporal = -1;
     pcb->blockedBy         = NULL;
-    pcb->mutexHolding      = NULL;
+    pcb->mutexHolding      = list_create();
     pcb->dirLogica         = 0;
     pcb->tiempoSuspension  = 0;
     pcb->generacionBloqueo = 0;
