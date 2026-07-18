@@ -226,10 +226,18 @@ t_resultado_alloc crear_segmento(t_proceso* proceso, int id_segmento, uint32_t t
             // cuando le llegue el aviso de que hay memoria nueva.
             solicitar_compactacion_si_hace_falta();
             return ALLOC_PENDIENTE;
-        } else {
-            log_error(logger, "PID: %d - Out of Memory. El sistema no cuenta con espacio suficiente.", proceso->pid);
         }
-        return ALLOC_ERROR;
+
+        // No entra ni sumando toda la memoria libre: compactar no sirve de
+        // nada acá (no hay más espacio, solo está fragmentado el que hay).
+        // Aun así no es un error definitivo: con mediano plazo de por medio,
+        // otro proceso puede suspenderse o liberar un segmento en cualquier
+        // momento y dejar hueco. Igual que la fragmentación, dejamos el
+        // pedido pendiente: el Scheduler bloquea al proceso y lo reintenta
+        // cuando llegue el próximo aviso de memoria liberada.
+        log_info(logger, "PID: %d - Sin espacio suficiente por ahora. Se reintentará cuando se libere memoria.",
+                 proceso->pid);
+        return ALLOC_PENDIENTE;
     }
 
     // 4. Asignación y creación del Segmento
