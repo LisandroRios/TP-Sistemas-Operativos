@@ -150,6 +150,24 @@ void atender_scheduler(int socket) {
                 break;
             }
 
+            void* datos = malloc(tamanio);
+
+            // seg->base solo es una dirección física si el segmento está en
+            // RAM: si el proceso está suspendido hay que ir a buscarlo a
+            // SWAP (ver comentario de t_segmento.enSwap).
+            if (seg->enSwap) {
+                if (!leer_segmento_swap(proceso, seg, desplazamiento, tamanio, datos)) {
+                    t_op_code respuesta = RESP_ERROR;
+                    send(socket, &respuesta, sizeof(t_op_code), 0);
+                    free(datos);
+                    break;
+                }
+                log_info(logger, "## PID: %d - Lectura (SWAP) - Tamaño: %d", pid, tamanio);
+                enviar_buffer(socket, datos, tamanio);
+                free(datos);
+                break;
+            }
+
             uint32_t dir_fisica = seg->base + desplazamiento;
 
             // Buscar el MS y leer
@@ -160,10 +178,10 @@ void atender_scheduler(int socket) {
                 log_error(logger, "## PID: %d - No se encontró MS para dirección %d", pid, dir_fisica);
                 t_op_code respuesta = RESP_ERROR;
                 send(socket, &respuesta, sizeof(t_op_code), 0);
+                free(datos);
                 break;
             }
 
-            void* datos = malloc(tamanio);
             t_op_code op_ms = MSTICK_LEER;
             bool ok = ms_send_check(socket_ms, &op_ms, sizeof(t_op_code))
                    && ms_send_check(socket_ms, &offset_interno, sizeof(uint32_t))
@@ -217,6 +235,22 @@ void atender_scheduler(int socket) {
             if(seg == NULL) {
                 log_error(logger, "## PID: %d - Segmento %d no encontrado", pid, num_segmento);
                 t_op_code respuesta = RESP_ERROR;
+                send(socket, &respuesta, sizeof(t_op_code), 0);
+                free(datos);
+                break;
+            }
+
+            // Idem lectura: si el segmento está suspendido, escribir contra
+            // SWAP en vez de interpretar seg->base como dirección física.
+            if (seg->enSwap) {
+                if (!escribir_segmento_swap(proceso, seg, desplazamiento, tamanio, datos)) {
+                    t_op_code respuesta = RESP_ERROR;
+                    send(socket, &respuesta, sizeof(t_op_code), 0);
+                    free(datos);
+                    break;
+                }
+                log_info(logger, "## PID: %d - Escritura (SWAP) - Tamaño: %d", pid, tamanio);
+                t_op_code respuesta = RESP_OK;
                 send(socket, &respuesta, sizeof(t_op_code), 0);
                 free(datos);
                 break;

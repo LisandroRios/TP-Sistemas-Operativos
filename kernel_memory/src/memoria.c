@@ -772,3 +772,101 @@ void dessuspender_proceso(t_proceso* proceso) {
     pthread_mutex_unlock(&mutex_memoria);
     log_info(logger, "## PID: %d - Proceso des-suspendido", proceso->pid);
 }
+
+// Lee <tamanio> bytes desde <desplazamiento> dentro de un segmento que está
+// en SWAP (seg->enSwap == true). seg->base guarda ahí el bloque de SWAP
+// donde arranca el segmento (ver suspender_proceso), así que hay que ir a
+// buscar los bytes a SWAP en vez de a un Memory Stick. Un segmento puede
+// ocupar varios bloques; si el rango pedido no empieza alineado al bloque,
+// se lee igual el bloque completo y se recorta la parte que corresponde.
+bool leer_segmento_swap(t_proceso* proceso, t_segmento* seg, uint32_t desplazamiento,
+                         uint32_t tamanio, void* out) {
+    int primerBloque   = desplazamiento / swap_block_size;
+    int offsetEnBloque = desplazamiento % swap_block_size;
+    int bloques = (offsetEnBloque + tamanio + swap_block_size - 1) / swap_block_size;
+
+    int offsetOut  = 0;
+    int restantes  = tamanio;
+
+    for (int b = 0; b < bloques; b++) {
+        int numBloque = seg->base + primerBloque + b;
+        void* bufferBloque = malloc(swap_block_size);
+
+        t_op_code op_swap = SWAP_LEER_BLOQUE;
+        bool ok = ms_send_check(socket_swap, &op_swap, sizeof(t_op_code))
+               && ms_send_check(socket_swap, &numBloque, sizeof(int))
+               && ms_recv_check(socket_swap, bufferBloque, swap_block_size);
+
+        if (!ok) {
+            free(bufferBloque);
+            notificar_memoria_corrupta(proceso->pid, socket_swap);
+            return false;
+        }
+
+        int inicioEnBloque   = (b == 0) ? offsetEnBloque : 0;
+        int bytesDeEsteBloque = swap_block_size - inicioEnBloque;
+        if (bytesDeEsteBloque > restantes) bytesDeEsteBloque = restantes;
+
+        memcpy((char*)out + offsetOut, (char*)bufferBloque + inicioEnBloque, bytesDeEsteBloque);
+        offsetOut += bytesDeEsteBloque;
+        restantes -= bytesDeEsteBloque;
+
+        free(bufferBloque);
+    }
+    return true;
+}
+
+// Escribe <tamanio> bytes en <desplazamiento> dentro de un segmento que está
+// en SWAP. Como SWAP solo expone lectura/escritura de bloques completos, si
+// el rango a escribir no cubre un bloque entero hace falta un read-modify-
+// write para no pisar el resto del contenido de ese bloque.
+bool escribir_segmento_swap(t_proceso* proceso, t_segmento* seg, uint32_t desplazamiento,
+                             uint32_t tamanio, void* datos) {
+    int primerBloque   = desplazamiento / swap_block_size;
+    int offsetEnBloque = desplazamiento % swap_block_size;
+    int bloques = (offsetEnBloque + tamanio + swap_block_size - 1) / swap_block_size;
+
+    int offsetDatos = 0;
+    int restantes    = tamanio;
+
+    for (int b = 0; b < bloques; b++) {
+        int numBloque = seg->base + primerBloque + b;
+        void* bufferBloque = malloc(swap_block_size);
+
+        t_op_code op_leer = SWAP_LEER_BLOQUE;
+        bool ok = ms_send_check(socket_swap, &op_leer, sizeof(t_op_code))
+               && ms_send_check(socket_swap, &numBloque, sizeof(int))
+               && ms_recv_check(socket_swap, bufferBloque, swap_block_size);
+
+        if (!ok) {
+            free(bufferBloque);
+            notificar_memoria_corrupta(proceso->pid, socket_swap);
+            return false;
+        }
+
+        int inicioEnBloque    = (b == 0) ? offsetEnBloque : 0;
+        int bytesDeEsteBloque = swap_block_size - inicioEnBloque;
+        if (bytesDeEsteBloque > restantes) bytesDeEsteBloque = restantes;
+
+        memcpy((char*)bufferBloque + inicioEnBloque, (char*)datos + offsetDatos, bytesDeEsteBloque);
+
+        t_op_code op_escribir = SWAP_ESCRIBIR_BLOQUE;
+        t_op_code resp;
+        ok = ms_send_check(socket_swap, &op_escribir, sizeof(t_op_code))
+          && ms_send_check(socket_swap, &numBloque, sizeof(int))
+          && ms_send_check(socket_swap, bufferBloque, swap_block_size)
+          && ms_recv_check(socket_swap, &resp, sizeof(t_op_code))
+          && resp == RESP_OK;
+
+        free(bufferBloque);
+
+        if (!ok) {
+            notificar_memoria_corrupta(proceso->pid, socket_swap);
+            return false;
+        }
+
+        offsetDatos += bytesDeEsteBloque;
+        restantes   -= bytesDeEsteBloque;
+    }
+    return true;
+}

@@ -94,6 +94,10 @@ void eliminar_segmento(t_proceso* proceso, int id_segmento);
 void compactar_memoria();
 void suspender_proceso(t_proceso* proceso);
 void dessuspender_proceso(t_proceso* proceso);
+bool leer_segmento_swap(t_proceso* proceso, t_segmento* seg, uint32_t desplazamiento,
+                        uint32_t tamanio, void* out);
+bool escribir_segmento_swap(t_proceso* proceso, t_segmento* seg, uint32_t desplazamiento,
+                            uint32_t tamanio, void* datos);
 void inicializar_swap_libre();
 bool ms_send_check(int socket_ms, const void* buf, size_t len);
 bool ms_recv_check(int socket_ms, void* buf, size_t len);
