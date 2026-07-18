@@ -261,6 +261,31 @@ static void limpiarPcbDeEstructuras(t_pcb* pcb) {
         }
     }
     pthread_mutex_unlock(&mutexMemPendientes);
+
+    // Si está READY, sacarlo de su cola: si no, el dispatcher podría
+    // desencolarlo después de liberado.
+    pthread_mutex_lock(&mutexDispatcher);
+    for(int i = 0; i < scheduler->cantColas; i++) {
+        t_queue* cola = scheduler->readyQueues[i];
+        int cantidad = queue_size(cola);
+        for(int j = 0; j < cantidad; j++) {
+            t_pcb* actual = queue_pop(cola);
+            if(actual != pcb) queue_push(cola, actual);
+        }
+    }
+    pthread_mutex_unlock(&mutexDispatcher);
+
+    // Si está EXEC, sacar su entrada de cpusEjecutando (mismo motivo).
+    pthread_mutex_lock(&mutexCpusEjecutando);
+    for(int i = 0; i < list_size(cpusEjecutando); i++) {
+        t_cpu_ejecutando* cpuExec = list_get(cpusEjecutando, i);
+        if(cpuExec->pcb == pcb) {
+            list_remove(cpusEjecutando, i);
+            free(cpuExec);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&mutexCpusEjecutando);
 }
 
 void finalizarProceso(t_pcb* pcb, char* motivoTexto) {

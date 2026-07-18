@@ -253,24 +253,33 @@ void intentarRetomarMemAllocPendientes() {
     pthread_mutex_unlock(&mutexMemPendientes);
 }
 
-// Kernel Memory detectó que un Memory Stick se cayó a mitad de una operación
-// de este PID: sus datos se perdieron (pantallazo azul / memoria corrupta).
-// A diferencia de MOTIVO_SEG_FAULT (que llega por el socket de desalojo de
-// una CPU, con el proceso siempre en EXEC), este aviso llega por el canal
-// async y el proceso puede estar en cualquier estado con datos en RAM
-// -incluso ya finalizado por otra vía si, por ejemplo, varios accesos suyos
-// fallaron casi al mismo tiempo-, por eso el chequeo de pcb == NULL cubre
-// tanto un PID inexistente como uno ya finalizado.
+// Kernel Memory detectó que un Memory Stick se cayó a mitad de una operación:
+// la memoria quedó corrupta. Según el enunciado esto no afecta solo al
+// proceso que lo disparó: hay que finalizar TODOS los procesos y terminar el
+// Kernel Scheduler (Blue Screen of Death). El pid recibido es solo
+// informativo (identifica qué acceso expuso la corrupción).
 void manejarMemoriaCorrupta() {
     uint32_t pid;
     recv(socketNotifKernelMemory, &pid, sizeof(uint32_t), MSG_WAITALL);
 
-    t_pcb* pcb = buscarPcb(pid);
-    if (pcb == NULL) {
-        log_warning(logger, "## (%d) Aviso de memoria corrupta para un PID ya finalizado o inexistente - se ignora", pid);
-        return;
-    }
+    log_error(logger, "## Pantallazo azul: memoria corrupta detectada (disparado por PID %d) - BSOD", pid);
 
-    log_error(logger, "## (%d) Pantallazo azul: memoria corrupta (Memory Stick desconectado)", pid);
-    finalizarProceso(pcb, "MEMORIA_CORRUPTA");
+    // Foto de los pcbs vivos: no podemos mantener mutexListaPcbs tomado
+    // mientras llamamos finalizarProceso() para cada uno, porque esa función
+    // termina llamando a eliminarPcb(), que toma el mismo mutex.
+    pthread_mutex_lock(&mutexListaPcbs);
+    t_list* aFinalizar = list_create();
+    for (int i = 0; i < list_size(listaPcbs); i++) {
+        list_add(aFinalizar, list_get(listaPcbs, i));
+    }
+    pthread_mutex_unlock(&mutexListaPcbs);
+
+    for (int i = 0; i < list_size(aFinalizar); i++) {
+        t_pcb* pcb = list_get(aFinalizar, i);
+        finalizarProceso(pcb, "BSOD");
+    }
+    list_destroy(aFinalizar);
+
+    log_error(logger, "## BSOD: Kernel Scheduler finalizado");
+    exit(1);
 }
