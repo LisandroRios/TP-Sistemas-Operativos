@@ -1,5 +1,6 @@
 #include "kernel_memory.h"
 #include <unistd.h>
+#include <errno.h>
 
 // Inicializa la lista de huecos vacía
 void inicializar_estructuras_memoria() {
@@ -88,6 +89,51 @@ void notificar_memoria_corrupta(uint32_t pid, int socket_ms) {
         send(socket_notif_scheduler, &pid, sizeof(uint32_t), 0);
     }
     pthread_mutex_unlock(&mutex_notif_scheduler);
+}
+
+// Un Memory Stick puede desconectarse mientras está inactivo, sin que ningún
+// proceso lo esté usando en ese momento (crear_segmento/suspender_proceso/etc
+// solo se enteran de una caída si justo intentan hablarle a ESE stick). Sin
+// nadie mirando la conexión mientras tanto, notificar_memoria_corrupta no se
+// dispara nunca y el Scheduler jamás se entera del BSOD.
+// Este hilo único recorre periódicamente todos los Memory Sticks conectados
+// y espía (MSG_PEEK, sin consumir bytes reales del protocolo) si el socket
+// sigue vivo. MSG_PEEK + MSG_DONTWAIT nunca bloquea: devuelve 0 si el peer
+// cerró la conexión, -1/EAGAIN si sigue conectado y no mandó nada (caso
+// normal, un Memory Stick nunca habla si no se le pide), o >0 si llegó algo
+// inesperado (violación de protocolo, se ignora sin consumirlo).
+#define INTERVALO_MONITOREO_MS 500
+void* monitorear_memory_sticks(void* arg) {
+    (void)arg;
+
+    while (1) {
+        usleep(INTERVALO_MONITOREO_MS * 1000);
+
+        pthread_mutex_lock(&mutex_memory_sticks);
+        int cantidad = list_size(lista_memory_sticks);
+        int* sockets = malloc(sizeof(int) * (cantidad > 0 ? cantidad : 1));
+        for (int i = 0; i < cantidad; i++) {
+            t_info_memory_stick* ms = list_get(lista_memory_sticks, i);
+            sockets[i] = ms->socket_fd;
+        }
+        pthread_mutex_unlock(&mutex_memory_sticks);
+
+        for (int i = 0; i < cantidad; i++) {
+            char byte_espia;
+            ssize_t resultado = recv(sockets[i], &byte_espia, 1, MSG_PEEK | MSG_DONTWAIT);
+
+            bool desconectado = (resultado == 0) ||
+                (resultado < 0 && errno != EAGAIN && errno != EWOULDBLOCK);
+
+            if (desconectado) {
+                notificar_memoria_corrupta(PID_DESCONEXION_PASIVA, sockets[i]);
+            }
+        }
+
+        free(sockets);
+    }
+
+    return NULL;
 }
 
 // Corre en un hilo aparte para no bloquear al CPU que disparó la fragmentación:

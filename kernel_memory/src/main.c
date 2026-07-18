@@ -65,6 +65,9 @@ int main(int argc, char* argv[]) {
     }
     log_info(logger, "Servidor listo para recibir conexiones");
 
+    pthread_t hiloMonitoreoMS;
+    pthread_create(&hiloMonitoreoMS, NULL, monitorear_memory_sticks, NULL);
+    pthread_detach(hiloMonitoreoMS);
 
     while (1) {
 

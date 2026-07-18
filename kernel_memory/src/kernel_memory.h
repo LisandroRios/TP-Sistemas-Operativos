@@ -86,6 +86,11 @@ typedef enum {
     ALLOC_PENDIENTE
 } t_resultado_alloc;
 
+// PID informativo para notificar_memoria_corrupta cuando la caída del Memory
+// Stick la detecta el monitor pasivo (monitorear_memory_sticks) y no un
+// acceso puntual de algún proceso: no hay un PID real que "disparó" nada.
+#define PID_DESCONEXION_PASIVA ((uint32_t)-1)
+
 // ─── FUNCIONES DE MEMORIA (memoria.c) ──────────────────────────────────────
 void inicializar_estructuras_memoria();
 uint32_t registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamaño);
@@ -102,6 +107,7 @@ void inicializar_swap_libre();
 bool ms_send_check(int socket_ms, const void* buf, size_t len);
 bool ms_recv_check(int socket_ms, void* buf, size_t len);
 void notificar_memoria_corrupta(uint32_t pid, int socket_ms);
+void* monitorear_memory_sticks(void* arg);
 
 // ─── FUNCIONES DE OTROS MÓDULOS ────────────────────────────────────────────
 
