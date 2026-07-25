@@ -186,6 +186,36 @@ static void solicitar_compactacion_si_hace_falta() {
     pthread_detach(hilo);
 }
 
+static void consolidar_huecos() {
+    // Ordenar por base
+    for(int i = 0; i < list_size(lista_huecos_libres) - 1; i++) {
+        for(int j = i + 1; j < list_size(lista_huecos_libres); j++) {
+            t_hueco* a = list_get(lista_huecos_libres, i);
+            t_hueco* b = list_get(lista_huecos_libres, j);
+            if(a->base > b->base) {
+                void* temp = list_get(lista_huecos_libres, i);
+                list_replace(lista_huecos_libres, i, list_get(lista_huecos_libres, j));
+                list_replace(lista_huecos_libres, j, temp);
+            }
+        }
+    }
+
+    // Fusionar contiguos
+    int i = 0;
+    while(i < list_size(lista_huecos_libres) - 1) {
+        t_hueco* actual    = list_get(lista_huecos_libres, i);
+        t_hueco* siguiente = list_get(lista_huecos_libres, i + 1);
+
+        if(actual->base + actual->tamaño == siguiente->base) {
+            actual->tamaño += siguiente->tamaño;
+            list_remove(lista_huecos_libres, i + 1);
+            free(siguiente);
+        } else {
+            i++;
+        }
+    }
+}
+
 // Cuando se conecta un MS, agrandamos la memoria global
 uint32_t registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int tamaño) {
     t_info_memory_stick* ms = malloc(sizeof(t_info_memory_stick));
@@ -205,6 +235,7 @@ uint32_t registrar_nuevo_memory_stick(int socket, char* ip, char* puerto, int ta
     nuevo_hueco->base = ms->base_fisica;
     nuevo_hueco->tamaño = tamaño;
     list_add(lista_huecos_libres, nuevo_hueco);
+    consolidar_huecos();
 
     pthread_mutex_unlock(&mutex_memoria);
 
@@ -389,35 +420,7 @@ static void liberar_bloques_swap(int bloque_inicio, int bloques) {
     consolidar_bloques_swap();
 }
 
-static void consolidar_huecos() {
-    // Ordenar por base
-    for(int i = 0; i < list_size(lista_huecos_libres) - 1; i++) {
-        for(int j = i + 1; j < list_size(lista_huecos_libres); j++) {
-            t_hueco* a = list_get(lista_huecos_libres, i);
-            t_hueco* b = list_get(lista_huecos_libres, j);
-            if(a->base > b->base) {
-                void* temp = list_get(lista_huecos_libres, i);
-                list_replace(lista_huecos_libres, i, list_get(lista_huecos_libres, j));
-                list_replace(lista_huecos_libres, j, temp);
-            }
-        }
-    }
 
-    // Fusionar contiguos
-    int i = 0;
-    while(i < list_size(lista_huecos_libres) - 1) {
-        t_hueco* actual    = list_get(lista_huecos_libres, i);
-        t_hueco* siguiente = list_get(lista_huecos_libres, i + 1);
-
-        if(actual->base + actual->tamaño == siguiente->base) {
-            actual->tamaño += siguiente->tamaño;
-            list_remove(lista_huecos_libres, i + 1);
-            free(siguiente);
-        } else {
-            i++;
-        }
-    }
-}
 
 // Segmento pendiente de reubicar durante una compactación: guarda los bytes
 // leídos de su ubicación vieja (RAM local) hasta que se le asigne la nueva
