@@ -122,7 +122,9 @@ void finalizar_proceso(uint32_t pid);
 
 // cpu.c
 void atender_cpu(int socket);
-int obtener_socket_ms(uint32_t direccion_fisica, uint32_t* offset_interno);
+int obtener_socket_ms(uint32_t direccion_fisica, uint32_t* offset_interno, uint32_t* tamanio_disponible);
+bool leer_memoria_fisica(uint32_t dir_fisica, uint32_t tamanio, void* out, uint32_t pid);
+bool escribir_memoria_fisica(uint32_t dir_fisica, uint32_t tamanio, const void* datos, uint32_t pid);
 
 // scheduler.c
 void atender_scheduler(int socket);

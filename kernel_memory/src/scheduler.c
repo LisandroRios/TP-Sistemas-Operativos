@@ -170,26 +170,7 @@ void atender_scheduler(int socket) {
 
             uint32_t dir_fisica = seg->base + desplazamiento;
 
-            // Buscar el MS y leer
-            uint32_t offset_interno = 0;
-            int socket_ms = obtener_socket_ms(dir_fisica, &offset_interno);
-
-            if(socket_ms == -1) {
-                log_error(logger, "## PID: %d - No se encontró MS para dirección %d", pid, dir_fisica);
-                t_op_code respuesta = RESP_ERROR;
-                send(socket, &respuesta, sizeof(t_op_code), 0);
-                free(datos);
-                break;
-            }
-
-            t_op_code op_ms = MSTICK_LEER;
-            bool ok = ms_send_check(socket_ms, &op_ms, sizeof(t_op_code))
-                   && ms_send_check(socket_ms, &offset_interno, sizeof(uint32_t))
-                   && ms_send_check(socket_ms, &tamanio,        sizeof(uint32_t))
-                   && ms_recv_check(socket_ms, datos, tamanio);
-
-            if (!ok) {
-                notificar_memoria_corrupta(pid, socket_ms);
+            if (!leer_memoria_fisica(dir_fisica, tamanio, datos, pid)) {
                 t_op_code respuesta = RESP_ERROR;
                 send(socket, &respuesta, sizeof(t_op_code), 0);
                 free(datos);
@@ -258,28 +239,7 @@ void atender_scheduler(int socket) {
 
             uint32_t dir_fisica = seg->base + desplazamiento;
 
-            uint32_t offset_interno = 0;
-            int socket_ms = obtener_socket_ms(dir_fisica, &offset_interno);
-
-            if(socket_ms == -1) {
-                log_error(logger, "## PID: %d - No se encontró MS para dirección %d", pid, dir_fisica);
-                t_op_code respuesta = RESP_ERROR;
-                send(socket, &respuesta, sizeof(t_op_code), 0);
-                free(datos);
-                break;
-            }
-
-            t_op_code op_ms = MSTICK_ESCRIBIR;
-            t_op_code confirmacion;
-            bool ok = ms_send_check(socket_ms, &op_ms, sizeof(t_op_code))
-                   && ms_send_check(socket_ms, &offset_interno, sizeof(uint32_t))
-                   && ms_send_check(socket_ms, &tamanio,        sizeof(uint32_t))
-                   && ms_send_check(socket_ms, datos,           tamanio)
-                   && ms_recv_check(socket_ms, &confirmacion, sizeof(t_op_code))
-                   && confirmacion == RESP_OK;
-
-            if (!ok) {
-                notificar_memoria_corrupta(pid, socket_ms);
+            if (!escribir_memoria_fisica(dir_fisica, tamanio, datos, pid)) {
                 t_op_code respuesta = RESP_ERROR;
                 send(socket, &respuesta, sizeof(t_op_code), 0);
                 free(datos);

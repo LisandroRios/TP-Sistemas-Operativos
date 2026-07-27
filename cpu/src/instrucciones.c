@@ -134,7 +134,7 @@ bool ejecutar_jnz(char* registro, char* nueva_instruccion, t_contexto* contexto)
 // Auxiliar: determinar qué Memory Stick tiene la dirección física, y a qué
 // offset local dentro de ese stick corresponde (los sticks se direccionan
 // desde 0 cada uno, la direccion_fisica es global sobre todos los sticks).
-static int obtener_fd_memory_stick(uint32_t direccion_fisica, uint32_t* offset_local) {
+static int obtener_fd_memory_stick(uint32_t direccion_fisica, uint32_t* offset_local, uint32_t* disponible) {
     int fd = -1;
     pthread_mutex_lock(&mutex_memory_sticks);
     for (int i = 0; i < list_size(lista_memory_sticks); i++) {
@@ -142,6 +142,7 @@ static int obtener_fd_memory_stick(uint32_t direccion_fisica, uint32_t* offset_l
         if (direccion_fisica >= ms->base && direccion_fisica < ms->base + ms->tamaño) {
             fd = ms->fd;
             *offset_local = direccion_fisica - ms->base;
+            if (disponible != NULL) *disponible = ms->tamaño - *offset_local;
             break;
         }
     }
@@ -217,6 +218,60 @@ static bool ms_escribir(int fd_ms, uint32_t df, uint32_t tamaño, void* buf, t_c
     return ok;
 }
 
+static bool leer_memoria_fisica(uint32_t df, uint32_t tamaño, void* buf, t_contexto* contexto) {
+    uint32_t restante = tamaño;
+    uint32_t dir_actual = df;
+    uint32_t leido = 0;
+
+    while (restante > 0) {
+        uint32_t offset_local = 0, disponible = 0;
+        int fd_ms = obtener_fd_memory_stick(dir_actual, &offset_local, &disponible);
+        if (fd_ms == -1) {
+            log_error(logger_cpu, "PID: %d - Dirección física %d fuera de los Memory Sticks conectados: memoria corrupta",
+                      contexto->pid, dir_actual);
+            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, MOTIVO_MEMORIA_CORRUPTA, NULL);
+            return false;
+        }
+
+        uint32_t a_leer = restante < disponible ? restante : disponible;
+        if (!ms_leer(fd_ms, offset_local, a_leer, (char*)buf + leido, contexto)) {
+            return false;
+        }
+
+        dir_actual += a_leer;
+        leido      += a_leer;
+        restante   -= a_leer;
+    }
+    return true;
+}
+
+static bool escribir_memoria_fisica(uint32_t df, uint32_t tamaño, void* buf, t_contexto* contexto) {
+    uint32_t restante = tamaño;
+    uint32_t dir_actual = df;
+    uint32_t escrito = 0;
+
+    while (restante > 0) {
+        uint32_t offset_local = 0, disponible = 0;
+        int fd_ms = obtener_fd_memory_stick(dir_actual, &offset_local, &disponible);
+        if (fd_ms == -1) {
+            log_error(logger_cpu, "PID: %d - Dirección física %d fuera de los Memory Sticks conectados: memoria corrupta",
+                      contexto->pid, dir_actual);
+            devolver_al_kernel(contexto, CPU_PROCESO_DESALOJADO, MOTIVO_MEMORIA_CORRUPTA, NULL);
+            return false;
+        }
+
+        uint32_t a_escribir = restante < disponible ? restante : disponible;
+        if (!ms_escribir(fd_ms, offset_local, a_escribir, (char*)buf + escrito, contexto)) {
+            return false;
+        }
+
+        dir_actual += a_escribir;
+        escrito    += a_escribir;
+        restante   -= a_escribir;
+    }
+    return true;
+}
+
 // MOV_IN
 // Lee el valor en la dirección lógica apuntada por SI y lo almacena en el registro.
 // Retorna true si hubo SEG_FAULT (devolver_al_kernel ya fue llamado).
@@ -227,15 +282,8 @@ bool ejecutar_mov_in(char* registro, t_contexto* contexto) {
     uint32_t df = traducir_direccion(contexto->registros.SI, tamaño_dato, contexto, &sf);
     if (sf) return true; // ya había SEG_FAULT 
 
-    uint32_t offset_local = 0;
-    int fd_ms = obtener_fd_memory_stick(df, &offset_local);
-    if (fd_ms == -1) {
-        log_error(logger_cpu, "PID: %d - MOV_IN: no hay Memory Sticks conectados", contexto->pid);
-        return false; // no es un SEG_FAULT, es un error de infraestructura
-    }
-
     uint32_t valor = 0;
-    if (!ms_leer(fd_ms, offset_local, tamaño_dato, &valor, contexto)) {
+    if (!leer_memoria_fisica(df, tamaño_dato, &valor, contexto)) {
         return true; // memoria corrupta, ya se avisó al Kernel
     }
 
@@ -264,20 +312,13 @@ bool ejecutar_mov_out(char* registro, t_contexto* contexto) {
     uint32_t df = traducir_direccion(contexto->registros.DI, tamaño_dato, contexto, &sf);
     if (sf) return true; // ya había SEG_FAULT 
 
-    uint32_t offset_local = 0;
-    int fd_ms = obtener_fd_memory_stick(df, &offset_local);
-    if (fd_ms == -1) {
-        log_error(logger_cpu, "PID: %d - MOV_OUT: no hay Memory Sticks conectados", contexto->pid);
-        return false;
-    }
-
     // Leer el valor actual del registro
     void* ptr = obtener_puntero_a_registro(contexto, registro);
     uint32_t valor = es_registro_8bit(registro) ?
                      (uint32_t)*((uint8_t*)ptr) :
                      *((uint32_t*)ptr);
 
-    if (!ms_escribir(fd_ms, offset_local, tamaño_dato, &valor, contexto)) {
+    if (!escribir_memoria_fisica(df, tamaño_dato, &valor, contexto)) {
         return true; // memoria corrupta, ya se avisó al Kernel
     }
 
@@ -306,16 +347,9 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
     uint32_t df_destino = traducir_direccion(contexto->registros.DI, tamaño, contexto, &sf_destino);
     if (sf_destino) return true;
 
-    uint32_t offset_origen = 0;
-    int fd_ms = obtener_fd_memory_stick(df_origen, &offset_origen);
-    if (fd_ms == -1) {
-        log_error(logger_cpu, "PID: %d - COPY_MEM: no hay Memory Sticks conectados", contexto->pid);
-        return false;
-    }
-
     void* buffer = malloc(tamaño);
 
-    if (!ms_leer(fd_ms, offset_origen, tamaño, buffer, contexto)) {
+    if (!leer_memoria_fisica(df_origen, tamaño, buffer, contexto)) {
         free(buffer);
         return true; // memoria corrupta, ya se avisó al Kernel
     }
@@ -323,14 +357,7 @@ bool ejecutar_copy_mem(char* reg_tamaño, t_contexto* contexto) {
              contexto->pid, df_origen, tamaño);
 
     // Escribir en destino
-    uint32_t offset_destino = 0;
-    int fd_ms_dest = obtener_fd_memory_stick(df_destino, &offset_destino);
-    if (fd_ms_dest == -1) {
-        log_error(logger_cpu, "PID: %d - COPY_MEM: no hay Memory Sticks para destino", contexto->pid);
-        free(buffer);
-        return false;
-    }
-    if (!ms_escribir(fd_ms_dest, offset_destino, tamaño, buffer, contexto)) {
+    if (!escribir_memoria_fisica(df_destino, tamaño, buffer, contexto)) {
         free(buffer);
         return true; // memoria corrupta, ya se avisó al Kernel
     }

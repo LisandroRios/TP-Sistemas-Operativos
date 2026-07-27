@@ -462,25 +462,10 @@ void compactar_memoria() {
             t_segmento* seg = list_get(proceso->tabla_segmentos, j);
             if(seg->enSwap) continue; // no está en RAM, no participa de la compactación
 
-            uint32_t offset_viejo = 0;
-            int socket_ms = obtener_socket_ms(seg->base, &offset_viejo);
-            void* datos = NULL;
-
-            if(socket_ms != -1) {
-                datos = malloc(seg->tamaño);
-                t_op_code op = MSTICK_LEER;
-                bool ok = ms_send_check(socket_ms, &op, sizeof(t_op_code))
-                       && ms_send_check(socket_ms, &offset_viejo, sizeof(uint32_t))
-                       && ms_send_check(socket_ms, &seg->tamaño,  sizeof(uint32_t))
-                       && ms_recv_check(socket_ms, datos, seg->tamaño);
-                if(!ok) {
-                    notificar_memoria_corrupta(proceso->pid, socket_ms);
-                    free(datos);
-                    datos = NULL;
-                }
-            } else {
-                log_error(logger, "## No se encontró MS para leer el segmento %d del PID %d al compactar",
-                          seg->id, proceso->pid);
+            void* datos = malloc(seg->tamaño);
+            if (!leer_memoria_fisica(seg->base, seg->tamaño, datos, proceso->pid)) {
+                free(datos);
+                datos = NULL;
             }
 
             t_segmento_pendiente* pendiente = malloc(sizeof(t_segmento_pendiente));
@@ -502,25 +487,7 @@ void compactar_memoria() {
         t_segmento* seg = pendiente->seg;
 
         if(pendiente->datos != NULL) {
-            uint32_t offset_nuevo = 0;
-            int socket_ms = obtener_socket_ms(base_actual, &offset_nuevo);
-
-            if(socket_ms != -1) {
-                t_op_code op = MSTICK_ESCRIBIR;
-                t_op_code resp_ms;
-                bool ok = ms_send_check(socket_ms, &op, sizeof(t_op_code))
-                       && ms_send_check(socket_ms, &offset_nuevo, sizeof(uint32_t))
-                       && ms_send_check(socket_ms, &seg->tamaño,  sizeof(uint32_t))
-                       && ms_send_check(socket_ms, pendiente->datos, seg->tamaño)
-                       && ms_recv_check(socket_ms, &resp_ms, sizeof(t_op_code))
-                       && resp_ms == RESP_OK;
-                if(!ok) {
-                    notificar_memoria_corrupta(pendiente->pid, socket_ms);
-                }
-            } else {
-                log_error(logger, "## No se encontró MS para reubicar el segmento %d en la dirección %d al compactar",
-                          seg->id, base_actual);
-            }
+            escribir_memoria_fisica(base_actual, seg->tamaño, pendiente->datos, pendiente->pid);
             free(pendiente->datos);
         }
 
@@ -619,25 +586,8 @@ void suspender_proceso(t_proceso* proceso) {
         // Calcular cuántos bloques necesita este segmento
         int bloques = (seg->tamaño + swap_block_size - 1) / swap_block_size;
 
-        // Leer el segmento del Memory Stick
-        uint32_t offset_interno = 0;
-        int socket_ms = obtener_socket_ms(seg->base, &offset_interno);
-
-        if(socket_ms == -1) {
-            log_error(logger, "## PID: %d - No se encontró MS para suspender segmento %d",
-                      proceso->pid, seg->id);
-            continue;
-        }
-
-        // Leer los datos del MS
         void* datos = malloc(seg->tamaño);
-        t_op_code op = MSTICK_LEER;
-        bool ok = ms_send_check(socket_ms, &op, sizeof(t_op_code))
-               && ms_send_check(socket_ms, &offset_interno, sizeof(uint32_t))
-               && ms_send_check(socket_ms, &seg->tamaño,    sizeof(uint32_t))
-               && ms_recv_check(socket_ms, datos, seg->tamaño);
-        if(!ok) {
-            notificar_memoria_corrupta(proceso->pid, socket_ms);
+        if (!leer_memoria_fisica(seg->base, seg->tamaño, datos, proceso->pid)) {
             free(datos);
             continue;
         }
@@ -792,20 +742,7 @@ void dessuspender_proceso(t_proceso* proceso) {
         // Restaurar la base física del segmento
         seg->base = hueco_elegido->base;
 
-        // Escribir los datos en el MS
-        uint32_t offset_interno = 0;
-        int socket_ms = obtener_socket_ms(seg->base, &offset_interno);
-
-        t_op_code op = MSTICK_ESCRIBIR;
-        t_op_code resp_ms;
-        bool escritura_ok = ms_send_check(socket_ms, &op, sizeof(t_op_code))
-               && ms_send_check(socket_ms, &offset_interno, sizeof(uint32_t))
-               && ms_send_check(socket_ms, &seg->tamaño,    sizeof(uint32_t))
-               && ms_send_check(socket_ms, datos,           seg->tamaño)
-               && ms_recv_check(socket_ms, &resp_ms, sizeof(t_op_code))
-               && resp_ms == RESP_OK;
-        if(!escritura_ok) {
-            notificar_memoria_corrupta(proceso->pid, socket_ms);
+        if (!escribir_memoria_fisica(seg->base, seg->tamaño, datos, proceso->pid)) {
             free(datos);
             pthread_mutex_unlock(&mutex_memoria);
             return;
