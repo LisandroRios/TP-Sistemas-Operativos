@@ -13,6 +13,25 @@
 
 static t_pcb* quitarCpuEjecutando(int socketCliente);
 
+// finalizarProceso() se llama tanto desde el camino normal (EXIT/SEG_FAULT/
+// INSTRUCCION_INVALIDA, donde el pcb siempre viene de EXEC) como desde las
+// cascadas de finalizacion masiva (CPU_DESCONECTADA, IO_DESCONECTADO, BSOD),
+// donde el pcb puede estar en cualquier estado (NEW, READY, BLOCK,
+// SUSPBLOCK, SUSPREADY). Hace falta el nombre real para loguear la
+// transicion tal cual ocurrio.
+static const char* nombreEstado(estadoProceso estado) {
+    switch(estado) {
+        case NEW:       return "NEW";
+        case READY:     return "READY";
+        case EXEC:      return "EXEC";
+        case BLOCK:     return "BLOCK";
+        case SUSPBLOCK: return "SUSPBLOCK";
+        case SUSPREADY: return "SUSPREADY";
+        case EXIT:      return "EXIT";
+        default:        return "DESCONOCIDO";
+    }
+}
+
 void* manejarConexionCpu(int socketCliente) {
     // Recibe un file descriptor de la CPU que se conectó
     static uint32_t cpuId = 0;
@@ -289,8 +308,9 @@ static void limpiarPcbDeEstructuras(t_pcb* pcb) {
 }
 
 void finalizarProceso(t_pcb* pcb, char* motivoTexto) {
+    estadoProceso estadoAnterior = pcb->estado;
     pcb->estado = EXIT;
-    log_info(logger, "## (%d) Pasa del estado EXEC al estado EXIT", pcb->pid);
+    log_info(logger, "## (%d) Pasa del estado %s al estado EXIT", pcb->pid, nombreEstado(estadoAnterior));
     log_info(logger, "## (%d) finalizó su ejecución con motivo de %s", pcb->pid, motivoTexto);
 
     limpiarPcbDeEstructuras(pcb);

@@ -95,13 +95,20 @@ void unlockMutex(t_pcb* pcb, char* nombre) {
         return;
     }
 
-    log_info(logger, "## (%d) Libera el Mutex %s", pcb->pid, nombre);
+    // Copia local: el caller de finalizarProceso() pasa el mismo puntero que
+    // esta guardado en pcb->mutexHolding (no una copia), y unas lineas mas
+    // abajo lo liberamos al sacarlo de esa lista. Sin esta copia, todo lo que
+    // sigue usando "nombre" (incluido el log de "Toma el Mutex") lee memoria
+    // ya liberada.
+    char* nombreLocal = strdup(nombre);
+
+    log_info(logger, "## (%d) Libera el Mutex %s", pcb->pid, nombreLocal);
 
     // Sacar "nombre" de la lista de mutex que tiene tomados (puede tener
     // otros mas, no asumir que este era el unico)
     for(int i = 0; i < list_size(pcb->mutexHolding); i++) {
         char* tomado = list_get(pcb->mutexHolding, i);
-        if(strcmp(tomado, nombre) == 0) {
+        if(strcmp(tomado, nombreLocal) == 0) {
             list_remove(pcb->mutexHolding, i);
             free(tomado);
             break;
@@ -134,11 +141,11 @@ void unlockMutex(t_pcb* pcb, char* nombre) {
         list_remove(mutex->colaEspera, indiceMejor);
 
         mutex->ownerPid = siguiente->pid;
-        list_add(siguiente->mutexHolding, strdup(nombre));
+        list_add(siguiente->mutexHolding, strdup(nombreLocal));
         free(siguiente->blockedBy);
         siguiente->blockedBy = NULL;
 
-        log_info(logger, "## (%d) Toma el Mutex %s", siguiente->pid, nombre);
+        log_info(logger, "## (%d) Toma el Mutex %s", siguiente->pid, nombreLocal);
 
         // Misma carrera que en fin de IO: chequeamos bajo lock si el timer de
         // suspension ya lo paso a SUSPBLOCK antes de decidir a donde va.
@@ -158,6 +165,8 @@ void unlockMutex(t_pcb* pcb, char* nombre) {
             encolarEnReady(siguiente);
         }
     }
+
+    free(nombreLocal);
 }
 
 t_mutex* buscarMutex(char* nombre) {
