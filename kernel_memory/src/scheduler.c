@@ -282,9 +282,9 @@ void atender_scheduler(int socket) {
                 break;
             }
 
-            dessuspender_proceso(proceso);
+            bool desuspendido = dessuspender_proceso(proceso);
 
-            t_op_code respuesta = RESP_OK;
+            t_op_code respuesta = desuspendido ? RESP_OK : RESP_ERROR;
             send(socket, &respuesta, sizeof(t_op_code), 0);
             break;
         }

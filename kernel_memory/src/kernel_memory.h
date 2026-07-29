@@ -98,7 +98,7 @@ t_resultado_alloc crear_segmento(t_proceso* proceso, int id_segmento, uint32_t t
 void eliminar_segmento(t_proceso* proceso, int id_segmento);
 void compactar_memoria();
 void suspender_proceso(t_proceso* proceso);
-void dessuspender_proceso(t_proceso* proceso);
+bool dessuspender_proceso(t_proceso* proceso);
 bool leer_segmento_swap(t_proceso* proceso, t_segmento* seg, uint32_t desplazamiento,
                         uint32_t tamanio, void* out);
 bool escribir_segmento_swap(t_proceso* proceso, t_segmento* seg, uint32_t desplazamiento,

@@ -663,7 +663,7 @@ void suspender_proceso(t_proceso* proceso) {
 }
 
 // Des-suspender un proceso: traer todos sus segmentos de SWAP a memoria principal
-void dessuspender_proceso(t_proceso* proceso) {
+bool dessuspender_proceso(t_proceso* proceso) {
     pthread_mutex_lock(&mutex_memoria);
 
     for(int i = 0; i < list_size(proceso->tabla_segmentos); i++) {
@@ -708,7 +708,7 @@ void dessuspender_proceso(t_proceso* proceso) {
             notificar_memoria_corrupta(proceso->pid, socket_swap);
             free(datos);
             pthread_mutex_unlock(&mutex_memoria);
-            return;
+            return false;
         }
 
         // Buscar un hueco en memoria principal para el segmento
@@ -736,7 +736,7 @@ void dessuspender_proceso(t_proceso* proceso) {
             log_error(logger, "## PID: %d - No hay espacio para des-suspender", proceso->pid);
             free(datos);
             pthread_mutex_unlock(&mutex_memoria);
-            return;
+            return false;
         }
 
         // Restaurar la base física del segmento
@@ -745,7 +745,7 @@ void dessuspender_proceso(t_proceso* proceso) {
         if (!escribir_memoria_fisica(seg->base, seg->tamaño, datos, proceso->pid)) {
             free(datos);
             pthread_mutex_unlock(&mutex_memoria);
-            return;
+            return false;
         }
 
         // Actualizar el hueco
@@ -765,6 +765,7 @@ void dessuspender_proceso(t_proceso* proceso) {
 
     pthread_mutex_unlock(&mutex_memoria);
     log_info(logger, "## PID: %d - Proceso des-suspendido", proceso->pid);
+    return true;
 }
 
 // Lee <tamanio> bytes desde <desplazamiento> dentro de un segmento que está
