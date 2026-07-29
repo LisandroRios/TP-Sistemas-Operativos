@@ -158,6 +158,10 @@ void unlockMutex(t_pcb* pcb, char* nombre) {
             log_info(logger, "## (%d) Pasa del estado SUSPBLOCK al estado SUSPREADY", siguiente->pid);
             // Mismo criterio que en fin de IO: probamos desuspenderlo ya
             // mismo contra la memoria actual (ver intentarDesuspenderUno).
+            // DEBUG-RACE: marcar este call site (unlockMutex) para distinguirlo
+            // del batch de intentarDesuspenderProcesos en el log.
+            log_debug(logger, "## [DEBUG-RACE] (%d) llamando intentarDesuspenderUno desde unlockMutex - hilo=%lu",
+                      siguiente->pid, (unsigned long)pthread_self());
             intentarDesuspenderUno(siguiente);
         } else {
             log_info(logger, "## (%d) Pasa del estado BLOCK al estado READY", siguiente->pid);

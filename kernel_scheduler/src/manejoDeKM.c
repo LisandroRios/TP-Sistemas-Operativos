@@ -140,6 +140,12 @@ static void ordenarPorPrioridadYTiempo(t_list* suspendidos) {
 //    disparado cuando esa memoria se liberó); si sigue ahí es porque no
 //    entra, y volver a intentarlo no cambia nada.
 bool intentarDesuspenderUno(t_pcb* pcb) {
+    // DEBUG-RACE: instrumentacion temporal para cazar la carrera donde KM
+    // responde RESP_ERROR ("No hay espacio para des-suspender") pero el
+    // proceso igual termina en READY/EXEC. Sacar una vez identificada la causa.
+    log_debug(logger, "## [DEBUG-RACE] (%d) entrando a intentarDesuspenderUno - hilo=%lu estado_actual=%d",
+              pcb->pid, (unsigned long)pthread_self(), pcb->estado);
+
     pthread_mutex_lock(&mutexSocketKM);
     enviar_operacion(socketKernelMemory, SCHED_DESSUSPENDER_PROCESO);
     send(socketKernelMemory, &pcb->pid, sizeof(uint32_t), 0);
@@ -147,16 +153,26 @@ bool intentarDesuspenderUno(t_pcb* pcb) {
     recv(socketKernelMemory, &resp_km, sizeof(t_op_code), MSG_WAITALL);
     pthread_mutex_unlock(&mutexSocketKM);
 
+    log_debug(logger, "## [DEBUG-RACE] (%d) respuesta de KM = %d (RESP_OK=%d, RESP_ERROR=%d) - hilo=%lu",
+              pcb->pid, resp_km, RESP_OK, RESP_ERROR, (unsigned long)pthread_self());
+
     if(resp_km == RESP_OK) {
         pcb->estado = READY;
         log_info(logger, "## (%d) Pasa del estado SUSPREADY al estado READY", pcb->pid);
         encolarEnReady(pcb);
         return true;
     }
+    log_debug(logger, "## [DEBUG-RACE] (%d) se queda en SUSPREADY (estado post-intento=%d) - hilo=%lu",
+              pcb->pid, pcb->estado, (unsigned long)pthread_self());
     return false; // sigue en SUSPREADY
 }
 
 void intentarDesuspenderProcesos() {
+    // DEBUG-RACE: ver si el batch (disparado por MEM_NUEVA_MEMORIA) se pisa
+    // con un intentarDesuspenderUno individual disparado por fin de IO/mutex.
+    log_debug(logger, "## [DEBUG-RACE] intentarDesuspenderProcesos (batch) arrancando - hilo=%lu",
+              (unsigned long)pthread_self());
+
     // Defensivo: si justo estamos compactando, no tocamos memoria en el medio.
     pthread_mutex_lock(&mutexCompactacion);
     bool enCompactacion = compactando;

@@ -124,6 +124,10 @@ void manejarFinIO(int socketIO) {
             // Probamos desuspenderlo ya mismo contra la memoria actual (ver
             // comentario de intentarDesuspenderUno). Si no entra, queda en
             // SUSP. READY esperando el próximo aviso de memoria nueva.
+            // DEBUG-RACE: marcar este call site (fin de IO) para distinguirlo
+            // del batch de intentarDesuspenderProcesos en el log.
+            log_debug(logger, "## [DEBUG-RACE] (%d) llamando intentarDesuspenderUno desde manejarFinIO - hilo=%lu",
+                      pid, (unsigned long)pthread_self());
             intentarDesuspenderUno(pcb);
         } else {
             cancelarTimerSuspension(pid);

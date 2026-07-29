@@ -275,9 +275,16 @@ void atender_scheduler(int socket) {
             uint32_t pid;
             recv(socket, &pid, sizeof(uint32_t), MSG_WAITALL);
 
+            // DEBUG-RACE: instrumentacion temporal para cazar la carrera donde
+            // el Scheduler termina en READY pese a un RESP_ERROR nuestro.
+            // Sacar una vez identificada la causa.
+            log_debug(logger, "## [DEBUG-RACE] SCHED_DESSUSPENDER_PROCESO recibido para PID %d - hilo=%lu",
+                      pid, (unsigned long)pthread_self());
+
             t_proceso* proceso = buscar_proceso(pid);
             if(proceso == NULL) {
                 t_op_code respuesta = RESP_ERROR;
+                log_debug(logger, "## [DEBUG-RACE] PID %d no encontrado - respondo RESP_ERROR (%d)", pid, respuesta);
                 send(socket, &respuesta, sizeof(t_op_code), 0);
                 break;
             }
@@ -285,6 +292,8 @@ void atender_scheduler(int socket) {
             bool desuspendido = dessuspender_proceso(proceso);
 
             t_op_code respuesta = desuspendido ? RESP_OK : RESP_ERROR;
+            log_debug(logger, "## [DEBUG-RACE] PID %d - dessuspender_proceso devolvio %s - respondo %d (RESP_OK=%d/RESP_ERROR=%d) - hilo=%lu",
+                      pid, desuspendido ? "true" : "false", respuesta, RESP_OK, RESP_ERROR, (unsigned long)pthread_self());
             send(socket, &respuesta, sizeof(t_op_code), 0);
             break;
         }
