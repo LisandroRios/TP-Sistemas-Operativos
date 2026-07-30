@@ -6,7 +6,6 @@
 .
 
 # Log files
-*.log
 
 # Prerequisites
 *.d
